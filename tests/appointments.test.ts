@@ -12,6 +12,8 @@ let professionalId: number;
 let clientId: number;
 let token: string;
 let appointmentId: number;
+let guestAppointmentId: number;
+let guestId: number;
 
 function futureTuesday(): string {
   const date = new Date();
@@ -37,11 +39,12 @@ describe("reservas transaccionales", () => {
 
   afterAll(async () => {
     if (appointmentId) await pool.query("DELETE FROM citas WHERE id = $1", [appointmentId]);
+    if (guestAppointmentId) await pool.query("DELETE FROM citas WHERE id = $1", [guestAppointmentId]);
     if (professionalId) {
       await pool.query("DELETE FROM horarios_profesional WHERE profesional_id = $1", [professionalId]);
       await pool.query("DELETE FROM perfiles_profesional WHERE usuario_id = $1", [professionalId]);
     }
-    if (clientId || professionalId) await pool.query("DELETE FROM usuarios WHERE id = ANY($1::int[])", [[clientId, professionalId].filter(Boolean)]);
+    if (clientId || professionalId || guestId) await pool.query("DELETE FROM usuarios WHERE id = ANY($1::int[])", [[clientId, professionalId, guestId].filter(Boolean)]);
     if (serviceId) await pool.query("DELETE FROM servicios WHERE id = $1", [serviceId]);
     if (branchId) await pool.query("DELETE FROM sucursales WHERE id = $1", [branchId]);
     await pool.end();
@@ -65,5 +68,19 @@ describe("reservas transaccionales", () => {
     const viewed = await request(app).get(`/api/appointments/${appointmentId}`).set("Authorization", `Bearer ${token}`);
     expect(viewed.status).toBe(200);
     expect(viewed.body.appointment.id).toBe(appointmentId);
+  });
+
+  it("permite a un invitado reservar con cualquier profesional disponible", async () => {
+    const response = await request(app).post("/api/appointments").send({
+      service_id: serviceId, professional_id: null, start_time: `${futureTuesday()}T09:40:00-04:00`,
+      client_name: "Invitado Prueba", client_phone: `555${randomBytes(5).readUIntBE(0, 5)}`, client_email: null,
+    });
+    expect(response.status).toBe(201);
+    guestAppointmentId = response.body.appointment.id;
+    guestId = response.body.appointment.cliente_id;
+    expect(response.body.appointment.profesional_id).toBe(professionalId);
+    expect(response.body.appointment.estado).toBe("pendiente");
+    const user = await pool.query<{ password_hash: string }>("SELECT password_hash FROM usuarios WHERE id = $1", [guestId]);
+    expect(user.rows[0]?.password_hash).toMatch(/^\$2/);
   });
 });

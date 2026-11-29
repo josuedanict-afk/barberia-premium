@@ -55,3 +55,13 @@
 - Vite redirige `/api` a `http://localhost:3000` durante desarrollo. `npm run build` en `client/`: correcto, sin errores de TypeScript ni Tailwind.
 - Riesgo de alcance: el catálogo público de profesionales no filtra por sucursal del servicio; la compatibilidad se validará al incorporar disponibilidad y fecha/hora.
 - Siguiente paso sugerido: Ticket 8, selección de fecha y hora con disponibilidad del servidor.
+
+## Ticket 8: reserva completa para invitados
+
+- `POST /api/appointments` acepta invitados mediante `optionalAuth` y datos `client_name`, `client_phone` y `client_email` opcional. Busca un cliente por email o teléfono; si no existe, crea una cuenta `cliente` con hash de contraseña aleatoria. El token inválido sigue devolviendo 401. Para clientes autenticados conserva el ID de su cuenta.
+- La reserva mantiene `BEGIN`, bloqueo `FOR UPDATE` del profesional y de las citas conflictivas, precio/duración/comisión congelados y respuesta 409 si el horario ya no está libre. La opción «Cualquiera disponible» selecciona un profesional libre de la sucursal dentro de la misma transacción.
+- `src/index.ts` informa en consola el puerto al iniciar el backend.
+- El frontend contiene cinco pasos: servicio, profesional, fecha, hora y datos de contacto. Consulta disponibilidad en servidor, muestra carga y errores, recarga horarios después de un 409 y presenta una pantalla de éxito con el resumen y «¡Te esperamos!». Las fechas y horas visibles se interpretan en `America/Caracas`.
+- `npm run build` en raíz y en `client/`: correctos. `npm test`: 8 pruebas aprobadas, incluida una reserva invitada con asignación de profesional y la prueba de concurrencia previa.
+- Riesgo de seguridad pendiente: la búsqueda por email o teléfono solicitada vincula reservas invitadas con cuentas existentes sin verificar la propiedad del contacto. Debe revisarse antes de usar esa asociación para acceso o gestión de citas.
+- Siguiente paso sugerido: definir verificación del contacto para la asociación segura de reservas invitadas.

@@ -1,145 +1,163 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
-type Service = {
-  id: number;
-  nombre: string;
-  duracion_min: number;
-  precio_base: string;
-};
-
-type Professional = {
-  id: number;
-  nombre: string;
-  bio: string | null;
-};
-
-type BookingProps = { onExit: () => void };
+type Service = { id: number; nombre: string; duracion_min: number; precio_base: string };
+type Professional = { id: number; nombre: string; bio: string | null };
+type Appointment = { id: number; profesional_id: number; inicio_en: string };
 type LoadState = "loading" | "ready" | "error";
-
+type Props = { onExit: () => void };
 const currency = new Intl.NumberFormat("es-VE", { style: "currency", currency: "USD" });
+const dateFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Caracas", year: "numeric", month: "2-digit", day: "2-digit" });
+const displayDate = new Intl.DateTimeFormat("es-VE", { timeZone: "America/Caracas", dateStyle: "long", timeStyle: "short" });
+const primary = "rounded-[4px] bg-gold px-6 py-3 font-bold text-carbon hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-opacity disabled:cursor-not-allowed disabled:opacity-50";
+const card = "rounded-[4px] border border-gold/30 bg-cream/5 p-6 text-left hover:border-gold hover:bg-whiskey/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-colors";
 
-function Booking({ onExit }: BookingProps) {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+function caracasToday(): string {
+  const parts = dateFormat.formatToParts(new Date());
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return [value("year"), value("month"), value("day")].join("-");
+}
+
+function startIso(date: string, time: string): string {
+  const reference = new Date(date + "T16:00:00Z");
+  const zone = new Intl.DateTimeFormat("en-US", { timeZone: "America/Caracas", timeZoneName: "longOffset" });
+  const offset = zone.formatToParts(reference).find((part) => part.type === "timeZoneName")?.value.replace("GMT", "");
+  if (offset === undefined) throw new Error("No se pudo determinar la zona horaria de la sucursal.");
+  return date + "T" + time + ":00" + (offset || "Z");
+}
+
+function Booking({ onExit }: Props) {
+  const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [services, setServices] = useState<Service[]>([]);
   const [professionals, setProfessionals] = useState<Professional[]>([]);
-  const [selectedService, setSelectedService] = useState<Service | null>(null);
-  const [selectedProfessional, setSelectedProfessional] = useState<Professional | null | undefined>(undefined);
-  const [loadState, setLoadState] = useState<LoadState>("loading");
-  const [retry, setRetry] = useState(0);
+  const [service, setService] = useState<Service | null>(null);
+  const [professional, setProfessional] = useState<Professional | null | undefined>(undefined);
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
+  const [slots, setSlots] = useState<string[]>([]);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [catalogState, setCatalogState] = useState<LoadState>("loading");
+  const [availabilityState, setAvailabilityState] = useState<LoadState>("ready");
+  const [catalogRetry, setCatalogRetry] = useState(0);
+  const [availabilityRetry, setAvailabilityRetry] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [appointment, setAppointment] = useState<Appointment | null>(null);
 
   useEffect(() => {
-    if (step === 3) return;
+    if (step > 2) return;
     const controller = new AbortController();
-    const url = step === 1 ? "/api/services" : "/api/professionals";
-    fetch(url, { signal: controller.signal })
+    fetch(step === 1 ? "/api/services" : "/api/professionals", { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error("No se pudo cargar el catálogo");
         const data: unknown = await response.json();
-        if (!Array.isArray(data)) throw new Error("Respuesta inesperada del servidor");
+        if (!Array.isArray(data)) throw new Error("Respuesta inesperada");
         if (step === 1) setServices(data as Service[]);
         else setProfessionals(data as Professional[]);
-        setLoadState("ready");
+        setCatalogState("ready");
       })
-      .catch((error: unknown) => {
-        if (error instanceof Error && error.name === "AbortError") return;
-        setLoadState("error");
+      .catch((reason: unknown) => {
+        if (reason instanceof Error && reason.name === "AbortError") return;
+        setCatalogState("error");
       });
     return () => controller.abort();
-  }, [step, retry]);
+  }, [step, catalogRetry]);
 
-  function chooseService(service: Service) {
-    setSelectedService(service);
-    setSelectedProfessional(undefined);
-    setLoadState("loading");
-    setStep(2);
+  useEffect(() => {
+    if (!date || !service || professional === undefined || step !== 4) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ service_id: String(service.id), date });
+    if (professional) params.set("professional_id", String(professional.id));
+    fetch("/api/availability?" + params, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("No se pudo consultar la disponibilidad");
+        const data: unknown = await response.json();
+        if (!Array.isArray(data) || !data.every((item) => typeof item === "string")) throw new Error("Respuesta inesperada");
+        setSlots(data.filter((slot) => new Date(startIso(date, slot)).getTime() > Date.now()));
+        setAvailabilityState("ready");
+      })
+      .catch((reason: unknown) => {
+        if (reason instanceof Error && reason.name === "AbortError") return;
+        setAvailabilityState("error");
+      });
+    return () => controller.abort();
+  }, [date, service, professional, step, availabilityRetry]);
+
+  function goBack() {
+    setError("");
+    if (step === 1) onExit();
+    else if (step === 2) { setProfessional(undefined); setCatalogState("loading"); setStep(1); }
+    else if (step === 3) { setDate(""); setTime(""); setCatalogState("loading"); setStep(2); }
+    else if (step === 4) { setDate(""); setTime(""); setStep(3); }
+    else setStep(4);
   }
 
-  function returnToServices() {
-    setSelectedProfessional(undefined);
-    setLoadState("loading");
-    setStep(1);
+  async function confirm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!service || professional === undefined || !date || !time || !name.trim() || !phone.trim() || submitting) return;
+    setSubmitting(true); setError("");
+    try {
+      const response = await fetch("/api/appointments", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ service_id: service.id, professional_id: professional?.id ?? null, start_time: startIso(date, time), client_name: name.trim(), client_phone: phone.trim(), client_email: email.trim() || null }),
+      });
+      if (response.status === 409) {
+        setTime(""); setAvailabilityState("loading"); setAvailabilityRetry((value) => value + 1);
+        setStep(4); setError("Ese horario acaba de ocuparse. Elige otro disponible.");
+        return;
+      }
+      if (!response.ok) {
+        const body: unknown = await response.json().catch(() => null);
+        const message = typeof body === "object" && body !== null && "error" in body && typeof body.error === "string" ? body.error : "No pudimos confirmar tu cita.";
+        throw new Error(message);
+      }
+      const data: { appointment: Appointment } = await response.json();
+      setAppointment(data.appointment);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No pudimos confirmar tu cita. Inténtalo de nuevo.");
+    } finally { setSubmitting(false); }
   }
 
-  function chooseProfessional(professional: Professional | null) {
-    setSelectedProfessional(professional);
-    setStep(3);
-  }
+  if (appointment) return (
+    <main className="flex min-h-screen items-center justify-center bg-carbon px-5 py-12 font-sans text-cream">
+      <section className="w-full max-w-xl rounded-[4px] border border-gold/40 bg-cream/5 p-7 text-center sm:p-10" aria-labelledby="success-title">
+        <p className="text-sm font-bold uppercase tracking-[0.3em] text-gold">Cita registrada</p>
+        <h1 id="success-title" className="mt-4 font-display text-6xl text-gold">¡TE ESPERAMOS!</h1>
+        <p className="mt-4">Tu cita quedó pendiente de confirmación.</p>
+        <dl className="mt-8 space-y-3 border-t border-gold/30 pt-6 text-left">
+          <div><dt className="text-sm text-cream/65">Servicio</dt><dd>{service?.nombre}</dd></div>
+          <div><dt className="text-sm text-cream/65">Profesional</dt><dd>{professionals.find((item) => item.id === appointment.profesional_id)?.nombre ?? professional?.nombre ?? "Profesional disponible"}</dd></div>
+          <div><dt className="text-sm text-cream/65">Fecha y hora</dt><dd>{displayDate.format(new Date(appointment.inicio_en))}</dd></div>
+          <div><dt className="text-sm text-cream/65">Número de cita</dt><dd>#{appointment.id}</dd></div>
+        </dl>
+        <button type="button" onClick={onExit} className={primary + " mt-8"}>Volver al inicio</button>
+      </section>
+    </main>
+  );
 
-  const title = step === 1 ? "ELIGE TU SERVICIO" : step === 2 ? "ELIGE TU PROFESIONAL" : "ELECCIÓN LISTA";
-
+  const titles = ["", "ELIGE TU SERVICIO", "ELIGE TU PROFESIONAL", "ELIGE LA FECHA", "ELIGE LA HORA", "CONFIRMA TU CITA"];
   return (
     <main className="min-h-screen bg-carbon px-5 py-8 font-sans text-cream sm:px-8 sm:py-12">
       <div className="mx-auto max-w-5xl">
         <header className="flex items-center justify-between gap-4 border-b border-gold/30 pb-6">
-          <button type="button" onClick={onExit} className="font-display text-2xl tracking-wider text-gold hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-opacity">BARBERÍA PREMIUM</button>
-          <button type="button" onClick={step === 1 ? onExit : step === 2 ? returnToServices : () => setStep(2)} className="rounded-[4px] border border-gold/60 px-4 py-2 text-sm text-cream hover:border-gold hover:text-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-colors">{step === 1 ? "Volver al inicio" : step === 2 ? "Volver a servicios" : "Volver a profesionales"}</button>
+          <button type="button" onClick={onExit} className="font-display text-2xl tracking-wider text-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold">BARBERÍA PREMIUM</button>
+          <button type="button" onClick={goBack} className="rounded-[4px] border border-gold/60 px-4 py-2 text-sm hover:border-gold hover:text-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-colors">{step === 1 ? "Volver al inicio" : "Volver atrás"}</button>
         </header>
-
         <div className="mt-12 sm:mt-16">
-          <p className="text-xs font-bold uppercase tracking-[0.3em] text-gold">{step === 3 ? "Selección completada" : `Reserva tu cita · Paso ${step} de 2`}</p>
-          <h1 className="mt-3 font-display text-5xl leading-none tracking-wide text-gold sm:text-7xl">{title}</h1>
-          <p className="mt-4 max-w-2xl text-base leading-relaxed text-cream/80">
-            {step === 1 ? "Elige la experiencia que mejor va contigo." : step === 2 ? `Servicio seleccionado: ${selectedService?.nombre ?? ""}. Elige quién te atenderá.` : "Servicio y profesional seleccionados. La elección de fecha y hora llegará en el siguiente paso."}
-          </p>
-          <div className="mt-8 flex gap-2" aria-label={step === 3 ? "Dos pasos completados" : `Paso ${step} de 2`}>
-            <span className="h-1.5 flex-1 rounded-[4px] bg-gold" />
-            <span className={`h-1.5 flex-1 rounded-[4px] ${step >= 2 ? "bg-gold" : "bg-cream/20"}`} />
-          </div>
+          <p className="text-xs font-bold uppercase tracking-[0.3em] text-gold">Reserva tu cita · Paso {step} de 5</p>
+          <h1 className="mt-3 font-display text-5xl leading-none tracking-wide text-gold sm:text-7xl">{titles[step]}</h1>
+          <p className="mt-4 text-cream/80">{step === 1 ? "Elige la experiencia que mejor va contigo." : step === 2 ? "Servicio: " + service?.nombre + ". Elige quién te atenderá." : service?.nombre + " · " + (professional?.nombre ?? "Cualquiera disponible")}</p>
+          <div className="mt-8 flex gap-2" aria-label={"Paso " + step + " de 5"}>{[1, 2, 3, 4, 5].map((item) => <span key={item} className={"h-1.5 flex-1 rounded-[4px] " + (item <= step ? "bg-gold" : "bg-cream/20")} />)}</div>
         </div>
-
         <section className="mt-10" aria-live="polite">
-          {step !== 3 && loadState === "loading" && (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Cargando opciones">
-              {[1, 2, 3].map((item) => <div key={item} className="h-44 rounded-[4px] border border-gold/15 bg-cream/5 p-6"><div className="h-7 w-2/3 rounded bg-cream/10 motion-safe:animate-pulse" /><div className="mt-6 h-4 w-1/2 rounded bg-cream/10 motion-safe:animate-pulse" /><div className="mt-3 h-4 w-1/3 rounded bg-cream/10 motion-safe:animate-pulse" /></div>)}
-            </div>
-          )}
-
-          {step !== 3 && loadState === "error" && (
-            <div role="alert" className="rounded-[4px] border border-gold/40 bg-cream/5 p-6">
-              <p>No pudimos cargar las opciones. Comprueba tu conexión e inténtalo de nuevo.</p>
-              <button type="button" onClick={() => { setLoadState("loading"); setRetry((value) => value + 1); }} className="mt-5 rounded-[4px] bg-gold px-5 py-3 font-bold text-carbon hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-opacity">Reintentar</button>
-            </div>
-          )}
-
-          {loadState === "ready" && step === 1 && (services.length === 0 ? (
-            <p className="rounded-[4px] border border-gold/30 p-6">No hay servicios disponibles por ahora.</p>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {services.map((service) => (
-                <button key={service.id} type="button" onClick={() => chooseService(service)} className="group flex min-h-44 flex-col items-start rounded-[4px] border border-gold/30 bg-cream/5 p-6 text-left hover:border-gold hover:bg-whiskey/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-colors">
-                  <span className="font-display text-3xl tracking-wide text-gold">{service.nombre}</span>
-                  <span className="mt-auto pt-7 text-sm text-cream/75">{service.duracion_min} min</span>
-                  <span className="mt-2 font-bold text-cream">{currency.format(Number(service.precio_base))}</span>
-                </button>
-              ))}
-            </div>
-          ))}
-
-          {loadState === "ready" && step === 2 && (
-            <>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <button type="button" onClick={() => chooseProfessional(null)} className="flex min-h-44 flex-col items-start rounded-[4px] border border-gold/30 bg-cream/5 p-6 text-left hover:border-gold hover:bg-whiskey/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-colors">
-                  <span className="font-display text-3xl tracking-wide text-gold">Cualquiera disponible</span>
-                  <span className="mt-auto pt-7 text-sm text-cream/75">Te asignaremos un profesional disponible.</span>
-                </button>
-                {professionals.map((professional) => (
-                  <button key={professional.id} type="button" onClick={() => chooseProfessional(professional)} className="flex min-h-44 flex-col items-start rounded-[4px] border border-gold/30 bg-cream/5 p-6 text-left hover:border-gold hover:bg-whiskey/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-colors">
-                    <span className="font-display text-3xl tracking-wide text-gold">{professional.nombre}</span>
-                    <span className="mt-auto pt-7 text-sm leading-relaxed text-cream/75">{professional.bio?.trim() || "Especialista en cortes y cuidado personal."}</span>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-
-          {step === 3 && selectedProfessional !== undefined && (
-            <div role="status" className="max-w-xl rounded-[4px] border border-gold/50 bg-whiskey/20 p-6 text-cream">
-              <p className="text-sm uppercase tracking-[0.2em] text-gold">Tu selección</p>
-              <p className="mt-4 font-display text-3xl text-gold">{selectedService?.nombre}</p>
-              <p className="mt-2">{selectedProfessional?.nombre ?? "Cualquiera disponible"}</p>
-              <p className="mt-6 text-sm text-cream/80">El siguiente paso será elegir fecha y hora.</p>
-            </div>
-          )}
+          {step <= 2 && catalogState === "loading" && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Cargando opciones">{[1, 2, 3].map((item) => <div key={item} className="h-44 rounded-[4px] border border-gold/15 bg-cream/5 p-6"><div className="h-7 w-2/3 rounded bg-cream/10 motion-safe:animate-pulse" /><div className="mt-6 h-4 w-1/2 rounded bg-cream/10 motion-safe:animate-pulse" /></div>)}</div>}
+          {step <= 2 && catalogState === "error" && <div role="alert" className="rounded-[4px] border border-gold/40 p-6"><p>No pudimos cargar las opciones.</p><button type="button" onClick={() => { setCatalogState("loading"); setCatalogRetry((value) => value + 1); }} className={primary + " mt-4"}>Reintentar</button></div>}
+          {step === 1 && catalogState === "ready" && (services.length ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{services.map((item) => <button key={item.id} type="button" onClick={() => { setService(item); setProfessional(undefined); setDate(""); setTime(""); setCatalogState("loading"); setStep(2); }} className={"flex min-h-44 flex-col items-start " + card}><span className="font-display text-3xl text-gold">{item.nombre}</span><span className="mt-auto pt-7 text-sm text-cream/75">{item.duracion_min} min</span><span className="mt-2 font-bold">{currency.format(Number(item.precio_base))}</span></button>)}</div> : <p className="rounded-[4px] border border-gold/30 p-6">No hay servicios disponibles por ahora.</p>)}
+          {step === 2 && catalogState === "ready" && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"><button type="button" onClick={() => { setProfessional(null); setDate(""); setStep(3); }} className={"flex min-h-44 flex-col items-start " + card}><span className="font-display text-3xl text-gold">Cualquiera disponible</span><span className="mt-auto pt-7 text-sm text-cream/75">Te asignaremos un profesional disponible.</span></button>{professionals.map((item) => <button key={item.id} type="button" onClick={() => { setProfessional(item); setDate(""); setStep(3); }} className={"flex min-h-44 flex-col items-start " + card}><span className="font-display text-3xl text-gold">{item.nombre}</span><span className="mt-auto pt-7 text-sm text-cream/75">{item.bio?.trim() || "Especialista en cortes y cuidado personal."}</span></button>)}</div>}
+          {step === 3 && <div className="max-w-md"><label htmlFor="booking-date" className="mb-3 block font-bold text-gold">Fecha de tu cita</label><input id="booking-date" type="date" required min={caracasToday()} value={date} onChange={(event) => { setDate(event.target.value); setTime(""); setError(""); if (event.target.value) { setAvailabilityState("loading"); setStep(4); } }} className="w-full rounded-[4px] border border-gold/60 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold" /></div>}
+          {step === 4 && <><p className="mb-5 text-sm text-cream/75">{date} · Horarios de la sucursal</p>{error && <p role="alert" className="mb-5 rounded-[4px] border border-gold/50 p-4">{error}</p>}{availabilityState === "loading" && <div role="status" className="grid grid-cols-3 gap-3 sm:grid-cols-5">{[1, 2, 3, 4, 5].map((item) => <span key={item} className="h-12 rounded-[4px] bg-cream/10 motion-safe:animate-pulse" />)}</div>}{availabilityState === "error" && <div role="alert"><p>No pudimos consultar los horarios.</p><button type="button" onClick={() => { setAvailabilityState("loading"); setAvailabilityRetry((value) => value + 1); }} className={primary + " mt-4"}>Reintentar</button></div>}{availabilityState === "ready" && (slots.length ? <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">{slots.map((slot) => <button key={slot} type="button" onClick={() => { setTime(slot); setError(""); setStep(5); }} className={card + " text-center font-bold text-gold"}>{slot}</button>)}</div> : <p className="rounded-[4px] border border-gold/30 p-6">No hay horarios libres para esta fecha. Elige otro día.</p>)}</>}
+          {step === 5 && <form onSubmit={confirm} className="max-w-xl space-y-5"><p className="rounded-[4px] border border-gold/30 bg-whiskey/20 p-4">{service?.nombre} · {professional?.nombre ?? "Cualquiera disponible"} · {date} a las {time}</p><div><label htmlFor="client-name" className="mb-2 block font-bold text-gold">Nombre completo *</label><input id="client-name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className="w-full rounded-[4px] border border-gold/60 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold" /></div><div><label htmlFor="client-phone" className="mb-2 block font-bold text-gold">Teléfono *</label><input id="client-phone" required type="tel" minLength={7} maxLength={30} value={phone} onChange={(event) => setPhone(event.target.value)} className="w-full rounded-[4px] border border-gold/60 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold" /></div><div><label htmlFor="client-email" className="mb-2 block font-bold text-gold">Email (opcional)</label><input id="client-email" type="email" maxLength={160} value={email} onChange={(event) => setEmail(event.target.value)} className="w-full rounded-[4px] border border-gold/60 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold" /></div>{error && <p role="alert" className="rounded-[4px] border border-gold/50 p-4">{error}</p>}<button type="submit" disabled={submitting || !name.trim() || !phone.trim()} className={primary}>{submitting ? "Confirmando…" : "Confirmar Cita"}</button></form>}
         </section>
       </div>
     </main>

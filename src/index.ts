@@ -28,6 +28,8 @@ app.get("/health/db", async (_request, response) => {
   }
 });
 
-if (process.env.NODE_ENV !== "test") app.listen(port);
+if (process.env.NODE_ENV !== "test") app.listen(port, () => {
+  console.log(`Servidor backend corriendo en el puerto ${port}`);
+});
 
 export { app };

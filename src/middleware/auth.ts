@@ -31,3 +31,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     next(error);
   }
 }
+
+export function optionalAuth(req: Request, res: Response, next: NextFunction): void | Promise<void> {
+  if (!req.headers.authorization) { next(); return; }
+  return requireAuth(req, res, next);
+}
