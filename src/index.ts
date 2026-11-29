@@ -4,12 +4,14 @@ import { pool } from "./config/db.js";
 import { authRouter } from "./routes/auth.js";
 import { availabilityRouter } from "./routes/availability.js";
 import { appointmentsRouter } from "./routes/appointments.js";
+import { catalogRouter } from "./routes/catalog.js";
 
 const app = express();
 app.use(express.json());
 app.use("/api/auth", authRouter);
 app.use("/api/availability", availabilityRouter);
 app.use("/api/appointments", appointmentsRouter);
+app.use("/api", catalogRouter);
 const port = Number(process.env.PORT ?? 3000);
 
 app.get("/health", (_request, response) => {

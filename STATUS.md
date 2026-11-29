@@ -37,3 +37,12 @@
 - Prueba HTTP manual: registro 201, login 200, primera reserva 201, intento de la misma hora 409. Se eliminaron la cita y el usuario de prueba.
 - Riesgo de alcance: siguen sin existir tablas de descansos y excepciones por fecha. El motor usa horarios semanales y citas activas; la prevención de doble reserva aplica a las reservas creadas por esta API.
 - Siguiente paso sugerido: definir descansos y excepciones por fecha antes de ampliar el flujo de agenda.
+
+## Ticket 6: catálogo público y base visual
+
+- `GET /api/services` devuelve servicios activos de sucursales activas; `GET /api/professionals` devuelve id, nombre y bio de profesionales activos. Ambos son públicos y están conectados en `src/index.ts`.
+- Se creó `client/` con React, TypeScript, Vite y Tailwind CSS. `tailwind.config.js` define carbon, whiskey, gold y cream, además de Bebas Neue y Lato.
+- El Hero inicial es responsivo y centrado, con fondo carbon, título gold, subtítulo cream y CTA «Reservar Cita» con foco visible y hover de opacidad. El botón todavía no inicia el flujo de reserva, según el alcance del ticket.
+- `npm run build` en la raíz: correcto. `npm test`: 7 pruebas aprobadas. `npm install` en `client/`: correcto, sin vulnerabilidades reportadas. `npm run build` en `client/`: correcto; la primera ejecución dentro del sandbox falló por acceso denegado de esbuild y la ejecución autorizada terminó correctamente.
+- Prueba HTTP manual: `/api/services` respondió 200 con 3 registros y `/api/professionals` respondió 200 con 2 registros.
+- Siguiente paso sugerido: conectar el CTA al flujo de reserva en un ticket posterior.
