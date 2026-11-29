@@ -1,8 +1,11 @@
 import "dotenv/config";
 import express from "express";
 import { pool } from "./config/db.js";
+import { authRouter } from "./routes/auth.js";
 
 const app = express();
+app.use(express.json());
+app.use("/api/auth", authRouter);
 const port = Number(process.env.PORT ?? 3000);
 
 app.get("/health", (_request, response) => {
@@ -19,4 +22,6 @@ app.get("/health/db", async (_request, response) => {
   }
 });
 
-app.listen(port);
+if (process.env.NODE_ENV !== "test") app.listen(port);
+
+export { app };
