@@ -2,10 +2,12 @@ import "dotenv/config";
 import express from "express";
 import { pool } from "./config/db.js";
 import { authRouter } from "./routes/auth.js";
+import { availabilityRouter } from "./routes/availability.js";
 
 const app = express();
 app.use(express.json());
 app.use("/api/auth", authRouter);
+app.use("/api/availability", availabilityRouter);
 const port = Number(process.env.PORT ?? 3000);
 
 app.get("/health", (_request, response) => {

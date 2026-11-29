@@ -18,3 +18,12 @@
 - Prueba HTTP manual: registro 201, login 200, `/api/auth/me` con token 200 y sin token 401. El usuario de prueba se eliminó.
 - Riesgo pendiente previo: `npm install` sigue reportando 6 vulnerabilidades transitivas (4 moderadas y 2 críticas), fuera del alcance de este ticket.
 - Siguiente paso sugerido: configurar `JWT_SECRET` en el entorno de despliegue antes de exponer la API.
+
+## Ticket 4: seed y disponibilidad
+
+- `npm run seed` crea de forma idempotente 1 sucursal en `America/Caracas`, 3 servicios, 2 profesionales y horarios de lunes a sábado de 09:00 a 18:00. Dos ejecuciones confirmaron los mismos registros: 1 sucursal, 3 servicios, 2 profesionales y 12 horarios.
+- `GET /api/availability` valida `service_id`, `date` y `professional_id`; calcula los huecos en servidor con duración, buffer, horarios y citas activas. Usa la zona horaria de la sucursal en PostgreSQL. Sin profesional, une los huecos disponibles de todos los profesionales activos de la sucursal.
+- `npm run build`: correcto. `npm test`: 6 pruebas aprobadas, incluidas 2 de disponibilidad con inserciones reales en la base.
+- Prueba HTTP manual: `GET /api/availability?service_id=1&date=2026-12-01` respondió 200 con horarios desde `09:00` hasta `17:00` en pasos de 40 minutos.
+- Riesgo de alcance: el esquema actual no contiene descansos ni excepciones por fecha; deberán incorporarse cuando se definan esas tablas. La creación atómica de citas corresponde al Ticket 5.
+- Siguiente paso sugerido: Ticket 5, creación de citas con bloqueo transaccional y reglas de estados.
