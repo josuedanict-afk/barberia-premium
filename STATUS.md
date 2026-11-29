@@ -46,3 +46,12 @@
 - `npm run build` en la raíz: correcto. `npm test`: 7 pruebas aprobadas. `npm install` en `client/`: correcto, sin vulnerabilidades reportadas. `npm run build` en `client/`: correcto; la primera ejecución dentro del sandbox falló por acceso denegado de esbuild y la ejecución autorizada terminó correctamente.
 - Prueba HTTP manual: `/api/services` respondió 200 con 3 registros y `/api/professionals` respondió 200 con 2 registros.
 - Siguiente paso sugerido: conectar el CTA al flujo de reserva en un ticket posterior.
+
+## Ticket 7: selección de servicio y profesional
+
+- El CTA del Hero abre `client/src/pages/Booking.tsx` y oculta el Hero; hay navegación de regreso al inicio y al paso anterior.
+- El paso 1 consulta `GET /api/services` y muestra tarjetas con nombre, duración y precio. El paso 2 consulta `GET /api/professionals` y muestra nombre, bio y la opción «Cualquiera disponible». Tras elegir, se conserva la selección y se muestra un resumen preparado para fecha y hora en el Ticket 8, sin implementar aún esos controles.
+- Se añadieron skeletons, estados vacíos, errores con reintento y cancelación de fetch al cambiar de paso. La interfaz usa la paleta Whiskey & Gold, Bebas Neue, Lato y animaciones condicionadas por `motion-safe`.
+- Vite redirige `/api` a `http://localhost:3000` durante desarrollo. `npm run build` en `client/`: correcto, sin errores de TypeScript ni Tailwind.
+- Riesgo de alcance: el catálogo público de profesionales no filtra por sucursal del servicio; la compatibilidad se validará al incorporar disponibilidad y fecha/hora.
+- Siguiente paso sugerido: Ticket 8, selección de fecha y hora con disponibilidad del servidor.
