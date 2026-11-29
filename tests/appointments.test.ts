@@ -1,0 +1,69 @@
+import { randomBytes } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import request from "supertest";
+import { app } from "../src/index.js";
+import { pool } from "../src/config/db.js";
+
+const suffix = randomBytes(6).toString("hex");
+const email = `${suffix}@example.test`;
+let branchId: number;
+let serviceId: number;
+let professionalId: number;
+let clientId: number;
+let token: string;
+let appointmentId: number;
+
+function futureTuesday(): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + ((2 - date.getUTCDay() + 7) % 7) + 7);
+  return date.toISOString().slice(0, 10);
+}
+
+describe("reservas transaccionales", () => {
+  beforeAll(async () => {
+    process.env.JWT_SECRET ??= randomBytes(32).toString("hex");
+    branchId = (await pool.query<{ id: number }>("INSERT INTO sucursales (nombre, zona_horaria) VALUES ($1, 'America/Caracas') RETURNING id", [`Reserva ${suffix}`])).rows[0]!.id;
+    serviceId = (await pool.query<{ id: number }>("INSERT INTO servicios (sucursal_id, nombre, duracion_min, buffer_min, precio_base) VALUES ($1, $2, 30, 10, 20) RETURNING id", [branchId, `Corte ${suffix}`])).rows[0]!.id;
+    professionalId = (await pool.query<{ id: number }>("INSERT INTO usuarios (sucursal_id, nombre, email, rol) VALUES ($1, 'Profesional', $2, 'profesional') RETURNING id", [branchId, `prof-${email}`])).rows[0]!.id;
+    await pool.query("INSERT INTO perfiles_profesional (usuario_id, sucursal_id, porcentaje_comision) VALUES ($1, $2, 45)", [professionalId, branchId]);
+    await pool.query("INSERT INTO horarios_profesional (profesional_id, dia_semana, hora_inicio, hora_fin) VALUES ($1, 2, '09:00', '18:00')", [professionalId]);
+    const registered = await request(app).post("/api/auth/register").send({ nombre: "Cliente Reserva", email, password: "ClaveSegura123" });
+    expect(registered.status).toBe(201);
+    clientId = registered.body.user.id;
+    const login = await request(app).post("/api/auth/login").send({ email, password: "ClaveSegura123" });
+    expect(login.status).toBe(200);
+    token = login.body.token;
+  });
+
+  afterAll(async () => {
+    if (appointmentId) await pool.query("DELETE FROM citas WHERE id = $1", [appointmentId]);
+    if (professionalId) {
+      await pool.query("DELETE FROM horarios_profesional WHERE profesional_id = $1", [professionalId]);
+      await pool.query("DELETE FROM perfiles_profesional WHERE usuario_id = $1", [professionalId]);
+    }
+    if (clientId || professionalId) await pool.query("DELETE FROM usuarios WHERE id = ANY($1::int[])", [[clientId, professionalId].filter(Boolean)]);
+    if (serviceId) await pool.query("DELETE FROM servicios WHERE id = $1", [serviceId]);
+    if (branchId) await pool.query("DELETE FROM sucursales WHERE id = $1", [branchId]);
+    await pool.end();
+  });
+
+  it("confirma una sola reserva entre dos solicitudes simultáneas", async () => {
+    const start_time = `${futureTuesday()}T09:00:00-04:00`;
+    const payload = { service_id: serviceId, professional_id: professionalId, start_time };
+    const responses = await Promise.all([1, 2].map(() => request(app).post("/api/appointments").set("Authorization", `Bearer ${token}`).send(payload)));
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+    const created = responses.find((response) => response.status === 201)!.body.appointment;
+    appointmentId = created.id;
+    expect(created.estado).toBe("pendiente");
+    expect(created.duracion_aplicada_min).toBe(30);
+    expect(Number(created.precio_aplicado)).toBe(20);
+    expect(Number(created.comision_pct_aplicado)).toBe(45);
+    expect(new Date(created.fin_en).getTime() - new Date(created.inicio_en).getTime()).toBe(40 * 60_000);
+    expect(typeof created.token_gestion).toBe("string");
+    const count = await pool.query<{ count: string }>("SELECT count(*) FROM citas WHERE profesional_id = $1 AND inicio_en = $2", [professionalId, start_time]);
+    expect(Number(count.rows[0]!.count)).toBe(1);
+    const viewed = await request(app).get(`/api/appointments/${appointmentId}`).set("Authorization", `Bearer ${token}`);
+    expect(viewed.status).toBe(200);
+    expect(viewed.body.appointment.id).toBe(appointmentId);
+  });
+});

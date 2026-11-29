@@ -40,11 +40,11 @@ availabilityRouter.get("/", async (req: Request, res: Response, next: NextFuncti
     if (schedules.rows.length === 0) { res.json([]); return; }
     const occupied = await pool.query<Occupied>(`SELECT c.profesional_id,
       EXTRACT(EPOCH FROM ((c.inicio_en AT TIME ZONE $2) - ($1::date)::timestamp)) / 60 AS start_min,
-      EXTRACT(EPOCH FROM (((c.fin_en + make_interval(mins => s.buffer_min)) AT TIME ZONE $2) - ($1::date)::timestamp)) / 60 AS end_min
+      EXTRACT(EPOCH FROM ((GREATEST(c.fin_en, c.inicio_en + make_interval(mins => c.duracion_aplicada_min + s.buffer_min)) AT TIME ZONE $2) - ($1::date)::timestamp)) / 60 AS end_min
       FROM citas c JOIN servicios s ON s.id = c.servicio_id
       WHERE c.sucursal_id = $3 AND c.estado NOT IN ('cancelada', 'no_asistio')
         AND c.inicio_en < (($1::date + 1)::timestamp AT TIME ZONE $2)
-        AND c.fin_en + make_interval(mins => s.buffer_min) > (($1::date)::timestamp AT TIME ZONE $2)
+        AND GREATEST(c.fin_en, c.inicio_en + make_interval(mins => c.duracion_aplicada_min + s.buffer_min)) > (($1::date)::timestamp AT TIME ZONE $2)
         AND ($4::int IS NULL OR c.profesional_id = $4)`, [date, service.zona_horaria, service.sucursal_id, professional_id === undefined ? null : Number(professional_id)]);
     const duration = service.duracion_min + service.buffer_min;
     const slots = new Set<number>();

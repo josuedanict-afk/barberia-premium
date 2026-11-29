@@ -27,3 +27,13 @@
 - Prueba HTTP manual: `GET /api/availability?service_id=1&date=2026-12-01` respondió 200 con horarios desde `09:00` hasta `17:00` en pasos de 40 minutos.
 - Riesgo de alcance: el esquema actual no contiene descansos ni excepciones por fecha; deberán incorporarse cuando se definan esas tablas. La creación atómica de citas corresponde al Ticket 5.
 - Siguiente paso sugerido: Ticket 5, creación de citas con bloqueo transaccional y reglas de estados.
+
+## Ticket 5: creación transaccional de citas
+
+- `POST /api/appointments` requiere un cliente autenticado y valida servicio, profesional e inicio ISO 8601 futuro. Dentro de `BEGIN`, bloquea el perfil profesional con `FOR UPDATE` para serializar también los huecos sin citas, verifica horario y solapamientos con `SELECT ... FOR UPDATE`, congela precio, duración y comisión, genera UUID de gestión e inserta la cita en estado `pendiente`. Ante conflicto ejecuta `ROLLBACK` y responde 409.
+- `GET /api/appointments/:id` permite al cliente autenticado consultar únicamente su propia cita.
+- Migración `012_citas_telefono_opcional.sql`: permite teléfono nulo porque el contrato de este endpoint solo recibe servicio, profesional e inicio; usa el nombre y teléfono existentes de la cuenta cuando están disponibles.
+- `npm run migrate` aplicó la migración 012. `npm run build`: correcto. `npm test`: 7 pruebas aprobadas, incluida una reserva simultánea que confirma exactamente una cita y devuelve 409 a la otra.
+- Prueba HTTP manual: registro 201, login 200, primera reserva 201, intento de la misma hora 409. Se eliminaron la cita y el usuario de prueba.
+- Riesgo de alcance: siguen sin existir tablas de descansos y excepciones por fecha. El motor usa horarios semanales y citas activas; la prevención de doble reserva aplica a las reservas creadas por esta API.
+- Siguiente paso sugerido: definir descansos y excepciones por fecha antes de ampliar el flujo de agenda.
