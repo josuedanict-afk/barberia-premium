@@ -109,3 +109,10 @@
 - Se añadió un log de diagnóstico de desarrollo con profesional, rango UTC y IDs de citas conflictivas, sin datos del cliente. El frontend ahora distingue un conflicto de contacto de un horario ocupado en lugar de mostrar el mismo mensaje para todo 409.
 - `npm run build` en raíz y en `client/`: correctos. `npm test`: 9 pruebas aprobadas; la regresión confirma que una cita completada no bloquea el horario, una reserva nueva sí lo ocupa y el intento duplicado responde 409.
 - Prueba manual HTTP contra el backend reiniciado: disponibilidad para mañana 2026-12-04 ofreció 09:00 y la reserva respondió 201; se guardó `2026-12-04T13:00:00.000Z`. Se eliminaron la cita y el cliente temporales.
+
+## Revalidación del Ticket 12
+
+- El endpoint de cobro y el modal «Completar y Cobrar» ya estaban implementados; la revisión no requirió cambios de lógica.
+- `npm run build` en raíz y `client/`: correctos.
+- Prueba HTTP/BD con cita y admin temporales en `en_atencion`: POST de cobro 201; un pago `servicio` de 24.35 con propina 1.29 y método tarjeta; cita `completada`; auditoría `en_atencion → completada`. Se eliminaron los datos temporales.
+- No se realizó clic visual en el navegador; la verificación cubrió el endpoint, la base de datos y la compilación del panel.
