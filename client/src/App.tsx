@@ -1,7 +1,9 @@
 import { useState } from "react";
 import Booking from "./pages/Booking";
+import AdminDashboard from "./pages/AdminDashboard";
 
 function App() {
+  if (window.location.pathname === "/admin") return <AdminDashboard />;
   const [showBooking, setShowBooking] = useState(false);
 
   if (showBooking) return <Booking onExit={() => setShowBooking(false)} />;

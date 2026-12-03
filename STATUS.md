@@ -65,3 +65,12 @@
 - `npm run build` en raíz y en `client/`: correctos. `npm test`: 8 pruebas aprobadas, incluida una reserva invitada con asignación de profesional y la prueba de concurrencia previa.
 - Riesgo de seguridad pendiente: la búsqueda por email o teléfono solicitada vincula reservas invitadas con cuentas existentes sin verificar la propiedad del contacto. Debe revisarse antes de usar esa asociación para acceso o gestión de citas.
 - Siguiente paso sugerido: definir verificación del contacto para la asociación segura de reservas invitadas.
+
+## Ticket 9: panel de staff y citas del día
+
+- `GET /api/admin/appointments/today` requiere JWT y rol `admin`, `recepcion` o `profesional`. Consulta únicamente la sucursal del usuario, usa su zona horaria para determinar hoy y ordena por inicio ascendente. Devuelve cliente, teléfono, servicio, profesional, inicio, fin y estado.
+- La vista `/admin` ofrece login de staff, tabla de citas, estados con colores y un botón visual de check-in sin cambio de estado. Guarda el token durante la sesión del navegador.
+- `npm run build` en raíz y en `client/`: correctos.
+- Prueba manual con admin temporal y reserva pública para el 2026-12-03 a las 13:40: reserva 201, login 200, consulta del panel 200 con cita visible; sin token, 401. Se eliminaron la cita y los usuarios temporales.
+- El login del panel necesita una cuenta de staff existente con `sucursal_id`; la prueba usó una cuenta temporal para evitar dejar credenciales de demostración activas.
+- Siguiente paso sugerido: Ticket 10, conectar check-in a las transiciones autorizadas de cita.

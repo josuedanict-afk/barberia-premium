@@ -5,12 +5,14 @@ import { authRouter } from "./routes/auth.js";
 import { availabilityRouter } from "./routes/availability.js";
 import { appointmentsRouter } from "./routes/appointments.js";
 import { catalogRouter } from "./routes/catalog.js";
+import { adminRouter } from "./routes/admin.js";
 
 const app = express();
 app.use(express.json());
 app.use("/api/auth", authRouter);
 app.use("/api/availability", availabilityRouter);
 app.use("/api/appointments", appointmentsRouter);
+app.use("/api/admin", adminRouter);
 app.use("/api", catalogRouter);
 const port = Number(process.env.PORT ?? 3000);
 
