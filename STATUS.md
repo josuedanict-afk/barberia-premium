@@ -116,3 +116,12 @@
 - `npm run build` en raíz y `client/`: correctos.
 - Prueba HTTP/BD con cita y admin temporales en `en_atencion`: POST de cobro 201; un pago `servicio` de 24.35 con propina 1.29 y método tarjeta; cita `completada`; auditoría `en_atencion → completada`. Se eliminaron los datos temporales.
 - No se realizó clic visual en el navegador; la verificación cubrió el endpoint, la base de datos y la compilación del panel.
+
+## Ticket 13: landing pública completa
+
+- `App.tsx` conserva `/admin`, `/tv` y el flujo existente de `<Booking />`; la portada ahora renderiza `Landing.tsx` con Hero, Experiencia (tres pilares e iconos SVG), Servicios, Equipo, Galería, Testimonios y Footer en ese orden.
+- Servicios y nombres del equipo se cargan de los endpoints públicos existentes. Las tarjetas muestran carga, vacío y error. Las fotos editoriales de Unsplash y las reseñas están señaladas como material de muestra para no presentarlas como trabajos o testimonios reales de la barbería.
+- La landing usa Bebas Neue, Lato y la paleta Whiskey & Gold. Sus cuadrículas responden a móvil, tablet y escritorio; no se añadieron animaciones complejas.
+- El footer muestra el horario de referencia del seed y permite configurar dirección, WhatsApp e Instagram/Facebook mediante las variables de `client/.env.example`. Sin datos reales, el botón de WhatsApp queda deshabilitado y no se inventan enlaces de negocio.
+- `npm run build` en `client/`: correcto. La inspección del código confirmó las seis secciones bajo el Hero y la consulta HTTP devolvió 3 servicios y 2 profesionales. No se realizó revisión visual en navegador.
+- Siguiente paso sugerido: sustituir fotos/reseñas de muestra y configurar los datos de contacto reales antes de publicar.
