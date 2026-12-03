@@ -19,3 +19,22 @@ body { margin: 0; min-width: 320px; }
     100% { opacity: 1; transform: scale(1); }
   }
 }
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .landing-motion, .landing-motion a, .landing-motion button { cursor: none; }
+  .experience-card { transition: transform 450ms cubic-bezier(.34, 1.56, .64, 1); }
+  .experience-card:hover { transform: translateY(-5px) scale(1.015); }
+  .gallery-image { transition: transform 400ms ease; }
+  .gallery-card:hover .gallery-image { transform: scale(1.05); }
+  .gallery-overlay, .gallery-caption { transition: opacity 400ms ease; }
+  .gallery-card:hover .gallery-overlay, .gallery-card:hover .gallery-caption { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) and (hover: hover) {
+  .gallery-card:hover .gallery-overlay, .gallery-card:hover .gallery-caption { opacity: 1; }
+}
+
+@media (hover: none) {
+  .gallery-overlay { opacity: .7; }
+  .gallery-caption { opacity: 1; }
+}

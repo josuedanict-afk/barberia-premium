@@ -125,3 +125,16 @@
 - El footer muestra el horario de referencia del seed y permite configurar dirección, WhatsApp e Instagram/Facebook mediante las variables de `client/.env.example`. Sin datos reales, el botón de WhatsApp queda deshabilitado y no se inventan enlaces de negocio.
 - `npm run build` en `client/`: correcto. La inspección del código confirmó las seis secciones bajo el Hero y la consulta HTTP devolvió 3 servicios y 2 profesionales. No se realizó revisión visual en navegador.
 - Siguiente paso sugerido: sustituir fotos/reseñas de muestra y configurar los datos de contacto reales antes de publicar.
+
+## Ticket 14: motion design y scroll suave
+
+- Se instalaron `lenis` y `gsap` en el cliente. La landing inicializa Lenis, sincroniza su scroll con GSAP ScrollTrigger y elimina ticker, triggers y la instancia al desmontarse.
+- El Hero revela el título por bloques; los trazos SVG de Experiencia se dibujan al entrar en pantalla. Las tarjetas tienen un hover elástico y la galería hace zoom suave con overlay y nombre de profesional de referencia.
+- `CustomCursor` muestra un punto dorado solo con puntero fino y hover. `prefers-reduced-motion` desactiva Lenis, GSAP y transiciones; los textos de la galería siguen disponibles sin animación en dispositivos táctiles o con movimiento reducido.
+- `npm run build` en `client/`: correcto. Se revisó en código la inicialización y limpieza de los efectos. No se hizo una prueba visual en navegador.
+- Siguiente paso sugerido: comprobar en navegador el scroll, los disparadores y la interacción táctil antes de sustituir las imágenes de referencia.
+
+## Ajuste visual del Ticket 14
+
+- Se hizo más visible la entrada del título del Hero y el efecto de scroll de Lenis. El cursor dorado ahora se monta en `document.body` con `z-index: 9999` y `pointer-events: none`.
+- La consola muestra `GSAP y Lenis inicializados` cuando ambos se activan; si el sistema pide movimiento reducido, informa que están desactivados. `npm run build` en `client/`: correcto; Vite sirve la versión actual del componente. No se pudo inspeccionar una consola de navegador desde este entorno.

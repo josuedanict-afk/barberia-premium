@@ -1,4 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import Lenis from "lenis";
+import "lenis/dist/lenis.css";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import CustomCursor from "../components/CustomCursor";
 
 type Service = { id: number; nombre: string; duracion_min: number; precio_base: string };
 type Professional = { id: number; nombre: string; bio: string | null };
@@ -56,6 +61,7 @@ function useCatalog<T>(path: string) {
 }
 
 export default function Landing({ onBook }: Props) {
+  const landing = useRef<HTMLElement>(null);
   const services = useCatalog<Service>("/api/services");
   const professionals = useCatalog<Professional>("/api/professionals");
   const address = import.meta.env.VITE_BRANCH_ADDRESS?.trim();
@@ -63,7 +69,43 @@ export default function Landing({ onBook }: Props) {
   const instagram = import.meta.env.VITE_INSTAGRAM_URL?.trim();
   const facebook = import.meta.env.VITE_FACEBOOK_URL?.trim();
 
-  return <main className="min-h-screen overflow-x-hidden bg-carbon font-sans text-cream">
+  useEffect(() => {
+    gsap.registerPlugin(ScrollTrigger);
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let cleanup = () => {};
+    const setup = () => {
+      cleanup();
+      cleanup = () => {};
+      if (motion.matches || !landing.current) {
+        console.info("Movimiento reducido activo: GSAP y Lenis desactivados");
+        return;
+      }
+      const lenis = new Lenis({ lerp: 0.055, smoothWheel: true, anchors: true });
+      lenis.on("scroll", ScrollTrigger.update);
+      const tick = (time: number) => lenis.raf(time * 1000);
+      gsap.ticker.add(tick);
+      const context = gsap.context(() => {
+        gsap.fromTo("[data-hero-word]", { y: -140, opacity: 0 }, { y: 0, opacity: 1, duration: 1.15, delay: 0.15, stagger: 0.2, ease: "power3.out" });
+        const strokes = landing.current?.querySelectorAll<SVGGeometryElement>("[data-draw-icon] path, [data-draw-icon] circle");
+        strokes?.forEach((stroke) => {
+          const length = stroke.getTotalLength();
+          gsap.fromTo(stroke, { strokeDasharray: length, strokeDashoffset: length }, {
+            strokeDashoffset: 0, duration: 0.8, ease: "power2.out",
+            scrollTrigger: { trigger: stroke.closest("article"), start: "top 80%", once: true },
+          });
+        });
+      }, landing);
+      ScrollTrigger.refresh();
+      console.log("GSAP y Lenis inicializados");
+      cleanup = () => { context.revert(); gsap.ticker.remove(tick); lenis.off("scroll", ScrollTrigger.update); lenis.destroy(); };
+    };
+    setup();
+    motion.addEventListener("change", setup);
+    return () => { motion.removeEventListener("change", setup); cleanup(); };
+  }, []);
+
+  return <main ref={landing} className="landing-motion min-h-screen overflow-x-hidden bg-carbon font-sans text-cream">
+    <CustomCursor />
     <nav className="sticky top-0 z-30 border-b border-gold/20 bg-carbon/95 backdrop-blur-sm" aria-label="Navegación principal">
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
         <a href="#inicio" className="min-w-0 truncate font-display text-2xl tracking-widest text-gold sm:text-3xl">BARBERÍA PREMIUM</a>
@@ -77,7 +119,7 @@ export default function Landing({ onBook }: Props) {
       <div className="absolute inset-0 -z-10 bg-gradient-to-r from-carbon via-carbon/90 to-carbon/45" />
       <div className="mx-auto w-full max-w-4xl text-center">
         <p className={eyebrow}>Un ritual. Un estilo. Tu momento.</p>
-        <h1 id="hero-title" className="mx-auto mt-5 max-w-4xl break-words font-display text-[clamp(3.5rem,9vw,8rem)] leading-[0.9] tracking-wide text-cream">EL ARTE DE <span className="text-gold">VERTE BIEN.</span></h1>
+        <h1 id="hero-title" className="mx-auto mt-5 max-w-4xl break-words font-display text-[clamp(3.5rem,9vw,8rem)] leading-[0.9] tracking-wide text-cream"><span className="inline-block overflow-hidden"><span data-hero-word className="inline-block">EL ARTE DE</span></span>{" "}<span className="inline-block overflow-hidden text-gold"><span data-hero-word className="inline-block">VERTE BIEN.</span></span></h1>
         <p className="mx-auto mt-8 max-w-xl text-base leading-relaxed text-cream sm:text-xl">Cortes precisos, atención memorable y un espacio hecho para disfrutar cada visita.</p>
         <div className="mt-9 flex flex-wrap items-center justify-center gap-5"><button type="button" onClick={onBook} className={primary}>Reservar Cita</button><a href="#experiencia" className="border-b border-gold pb-1 text-sm font-bold uppercase tracking-wider text-cream hover:text-gold">Descubre la experiencia</a></div>
       </div>
@@ -86,7 +128,7 @@ export default function Landing({ onBook }: Props) {
 
     <section id="experiencia" className={section} aria-labelledby="experience-title">
       <div className="max-w-2xl"><p className={eyebrow}>Más que un corte</p><h2 id="experience-title" className={`${heading} mt-4`}>LA EXPERIENCIA</h2><p className="mt-5 text-lg leading-relaxed text-cream/75">La diferencia está en los detalles: oficio, ambiente y un cuidado que se siente desde que entras.</p></div>
-      <div className="mt-12 grid gap-4 md:grid-cols-3">{pillars.map((pillar) => <article key={pillar.number} className="border-t-2 border-gold bg-[#2A2A2A] p-7 sm:p-9"><div className="flex items-start justify-between text-gold"><span>{pillar.icon}</span><span className="font-display text-3xl">{pillar.number}</span></div><h3 className="mt-9 font-display text-4xl leading-none">{pillar.title}</h3><p className="mt-4 leading-relaxed text-cream/75">{pillar.description}</p></article>)}</div>
+      <div className="mt-12 grid gap-4 md:grid-cols-3">{pillars.map((pillar) => <article key={pillar.number} className="experience-card border-t-2 border-gold bg-[#2A2A2A] p-7 sm:p-9"><div className="flex items-start justify-between text-gold"><span data-draw-icon>{pillar.icon}</span><span className="font-display text-3xl">{pillar.number}</span></div><h3 className="mt-9 font-display text-4xl leading-none">{pillar.title}</h3><p className="mt-4 leading-relaxed text-cream/75">{pillar.description}</p></article>)}</div>
     </section>
 
     <section id="servicios" className="bg-[#211D1A]" aria-labelledby="services-title"><div className={section}>
@@ -98,7 +140,7 @@ export default function Landing({ onBook }: Props) {
       {professionals.state === "loading" ? <p role="status" className="mt-10 text-cream/75">Cargando equipo…</p> : professionals.state === "error" ? <p role="alert" className="mt-10 text-cream/75">No pudimos cargar el equipo en este momento.</p> : professionals.items.length === 0 ? <p className="mt-10 text-cream/75">Pronto conocerás a nuestro equipo.</p> : <div className="mt-11 grid gap-6 sm:grid-cols-2">{professionals.items.map((person, index) => <article key={person.id} className="group overflow-hidden bg-[#2A2A2A]"><div className="aspect-[4/3] overflow-hidden"><img src={photos.team[index % photos.team.length]} alt="Barbero trabajando; fotografía referencial" loading="lazy" className="h-full w-full object-cover grayscale sepia-[.25]" /></div><div className="border-t border-gold/40 p-6"><p className="text-xs uppercase tracking-widest text-gold">Profesional · Corte y estilo</p><h3 className="mt-2 font-display text-4xl">{person.nombre}</h3><p className="mt-2 text-sm leading-relaxed text-cream/70">{person.bio || "Atención personalizada en cada detalle."}</p></div></article>)}</div>}
     </section>
 
-    <section id="galeria" className="bg-[#211D1A]" aria-labelledby="gallery-title"><div className={section}><div className="flex flex-wrap items-end justify-between gap-6"><div><p className={eyebrow}>Detalles que hablan</p><h2 id="gallery-title" className={`${heading} mt-4`}>GALERÍA / PORTAFOLIO</h2></div><p className="text-sm text-cream/65">Imágenes editoriales de referencia.</p></div><div className="mt-11 grid auto-rows-[220px] grid-cols-2 gap-3 sm:auto-rows-[300px] lg:grid-cols-4">{photos.gallery.map((item) => <figure key={item.src} className={`relative overflow-hidden bg-[#2A2A2A] ${item.wide ? "col-span-2" : "col-span-1"}`}><img src={item.src} alt={item.alt} loading="lazy" className="h-full w-full object-cover grayscale sepia-[.25]" /><div className="absolute inset-0 bg-gradient-to-t from-carbon/65 to-transparent" /><figcaption className="absolute bottom-4 left-4 font-display text-2xl text-cream sm:text-3xl">{item.alt}</figcaption></figure>)}</div></div></section>
+    <section id="galeria" className="bg-[#211D1A]" aria-labelledby="gallery-title"><div className={section}><div className="flex flex-wrap items-end justify-between gap-6"><div><p className={eyebrow}>Detalles que hablan</p><h2 id="gallery-title" className={`${heading} mt-4`}>GALERÍA / PORTAFOLIO</h2></div><p className="text-sm text-cream/65">Imágenes editoriales de referencia.</p></div><div className="mt-11 grid auto-rows-[220px] grid-cols-2 gap-3 sm:auto-rows-[300px] lg:grid-cols-4">{photos.gallery.map((item, index) => <figure key={item.src} className={`gallery-card relative overflow-hidden bg-[#2A2A2A] ${item.wide ? "col-span-2" : "col-span-1"}`}><img src={item.src} alt={item.alt} loading="lazy" className="gallery-image h-full w-full object-cover grayscale sepia-[.25]" /><div className="gallery-overlay absolute inset-0 bg-gradient-to-t from-carbon via-carbon/75 to-transparent opacity-0" /><figcaption className="gallery-caption absolute bottom-4 left-4 right-4 text-cream opacity-0"><span className="block text-xs font-bold uppercase tracking-widest text-gold">Imagen referencial · {professionals.items[index % professionals.items.length]?.nombre ?? "Barbería Premium"}</span><span className="mt-2 block font-display text-2xl sm:text-3xl">{item.alt}</span></figcaption></figure>)}</div></div></section>
 
     <section id="testimonios" className="bg-cream text-[#1F1A17]" aria-labelledby="reviews-title"><div className={section}><p className="text-xs font-bold uppercase tracking-[0.3em] text-whiskey">La voz de la experiencia</p><h2 id="reviews-title" className={`${heading} mt-4`}>LO QUE SE SIENTE</h2><p className="mt-4 text-sm text-[#1F1A17]/75">Reseñas de muestra para visualizar esta sección.</p><div className="mt-11 grid gap-4 md:grid-cols-3">{sampleReviews.map((review, index) => <blockquote key={review} className="flex flex-col border-t-2 border-whiskey bg-[#EBE4D8] p-6 sm:p-8"><span aria-label="Cinco estrellas" className="text-2xl tracking-[0.18em] text-whiskey">★★★★★</span><p className="mt-6 text-lg leading-relaxed">“{review}”</p><footer className="mt-auto pt-8 text-xs font-bold uppercase tracking-widest text-[#1F1A17]/75">Cliente de muestra {index + 1}</footer></blockquote>)}</div></div></section>
 
