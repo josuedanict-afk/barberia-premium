@@ -74,3 +74,12 @@
 - Prueba manual con admin temporal y reserva pública para el 2026-12-03 a las 13:40: reserva 201, login 200, consulta del panel 200 con cita visible; sin token, 401. Se eliminaron la cita y los usuarios temporales.
 - El login del panel necesita una cuenta de staff existente con `sucursal_id`; la prueba usó una cuenta temporal para evitar dejar credenciales de demostración activas.
 - Siguiente paso sugerido: Ticket 10, conectar check-in a las transiciones autorizadas de cita.
+
+## Ticket 10: máquina de estados y check-in
+
+- `PATCH /api/admin/appointments/:id/status` exige JWT y rol de staff, valida la transición en el servidor, limita el acceso a la sucursal del actor, bloquea la cita con `FOR UPDATE` y registra el cambio en `auditoria_citas` dentro de la misma transacción.
+- La cancelación requiere rol admin o recepción; desde `en_atencion` requiere admin y motivo. Los estados terminales no admiten transiciones.
+- El panel muestra Confirmar, Check-in o Completar según el estado. Durante la solicitud deshabilita acciones y muestra carga; al responder actualiza la fila sin recarga completa y presenta errores visibles. Badges alineados con la paleta solicitada.
+- `npm run build` en raíz y en `client/`: correctos.
+- Prueba manual HTTP/BD con cita y admin temporales: salto directo a `completada` 400; Confirmar 200; Check-in 200; estado final `en_atencion`; dos registros de auditoría con el actor y las transiciones correctas. Se retiraron los datos temporales. No se efectuó una prueba de clic en navegador.
+- Siguiente paso sugerido: comprobar visualmente la interacción en `/admin` con una cuenta de staff y una cita real del día.
