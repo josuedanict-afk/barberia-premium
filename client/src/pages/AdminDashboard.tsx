@@ -33,6 +33,7 @@ const nextAction: Record<string, { label: string; state: string }> = {
 
 export default function AdminDashboard() {
   const [token, setToken] = useState(() => sessionStorage.getItem("staff_token") ?? "");
+  const [loginNotice, setLoginNotice] = useState(() => sessionStorage.getItem("staff_login_notice") ?? "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -44,6 +45,8 @@ export default function AdminDashboard() {
   const [paymentMethod, setPaymentMethod] = useState("efectivo");
   const [paymentError, setPaymentError] = useState("");
   const [paying, setPaying] = useState(false);
+
+  useEffect(() => { sessionStorage.removeItem("staff_login_notice"); }, []);
 
   useEffect(() => {
     if (!token) return;
@@ -131,6 +134,7 @@ export default function AdminDashboard() {
         <div><p className="text-xs font-bold uppercase tracking-[0.3em] text-gold">Barbería Premium · Staff</p><h1 className="mt-2 font-display text-5xl text-cream">Citas de hoy</h1></div>
         <a className="text-sm text-gold underline-offset-4 hover:underline" href="/">Volver al inicio</a>
       </header>
+      {loginNotice && <div role="status" className="mb-5 flex items-center justify-between gap-4 rounded-[4px] border border-gold/40 bg-whiskey/20 px-4 py-3 text-sm text-cream"><span>{loginNotice}</span><button type="button" onClick={() => setLoginNotice("")} aria-label="Cerrar aviso" className="text-xl text-gold hover:text-cream">×</button></div>}
       {!token ? <form onSubmit={login} className="max-w-md space-y-4 rounded-[6px] border border-gold/30 bg-[#2A2A2A] p-6">
         <h2 className="font-display text-3xl">Acceso de staff</h2>
         <label className="block text-sm">Correo<input required type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1 w-full rounded-[4px] border border-stone-600 bg-carbon p-3 text-cream" /></label>

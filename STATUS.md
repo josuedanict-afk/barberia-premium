@@ -147,3 +147,23 @@
 - `prefers-reduced-motion` desactiva las animaciones nuevas. `gsap.context()` revierte el parallax y el reveal; el efecto limpia también listeners magnéticos, ticker y Lenis al desmontarse.
 - `npm run build` en `client/`: correcto. Se comprobó en código la inicialización y limpieza de `useEffect`; no se realizó inspección visual en navegador.
 - Siguiente paso sugerido: configurar número, dirección, mapa y enlaces reales antes de publicar.
+## Ticket 16: rediseño del flujo de reserva y políticas de visita
+
+- Booking ahora desvanece el paso saliente y desliza suavemente el entrante. Las tarjetas de servicio, profesional y hora muestran borde dorado y marca de selección; la grilla horaria se adapta a móvil, tablet y escritorio.
+- La barra de progreso anima su avance. Teléfono y email muestran validación visual al tocar los campos; el envío conserva las rutas y datos originales de disponibilidad y creación de citas. Las animaciones respetan `prefers-reduced-motion`.
+- La landing incluye «Antes de tu visita» con cancelación de 2 horas, tolerancia de 10 minutos y bebida de cortesía. La pantalla de éxito recuerda las dos primeras condiciones. Son textos operativos de referencia tomados de los ejemplos del ticket; conviene confirmarlos antes de publicar.
+- `npm run build` en `client/`: correcto. La API devolvió catálogo y horarios; un POST de prueba creó la cita #29 para el 04-12-2026 en estado `pendiente`. No se realizó una prueba de clics en navegador.
+- Siguiente paso sugerido: confirmar las políticas con la barbería y revisar el flujo visual en móvil.
+
+## Ajuste de acceso de clientes en la Navbar
+
+- La Navbar muestra «Iniciar Sesión» sin `client_token` y «Mi Cuenta» con token. El modal autentica con `/api/auth/login`, confirma el rol `cliente` mediante `/api/auth/me` y abre `/client-portal`.
+- `/client-portal` muestra el perfil validado y permite cerrar sesión. El token de cliente usa `localStorage` y permanece separado del token de staff en `sessionStorage`.
+- `npm run build` en `client/`: correcto. No se realizó una prueba visual en navegador ni un login con credenciales reales.
+
+## Ticket 19: login premium y acceso por rol
+
+- El login de la landing valida la cuenta con `/api/auth/me`: los clientes entran a `/client-portal`; `admin`, `recepcion` y `profesional` entran a `/admin` con `staff_token` en `sessionStorage` y un aviso de destino. El login propio del panel conserva su funcionamiento.
+- El portal también redirige al panel si encuentra un token válido de staff guardado antes como `client_token`.
+- El modal incorpora entrada con opacidad y escala, foco dorado, control para mostrar la contraseña, indicador «Verificando...» y enlace visual de recuperación. Las animaciones se desactivan con `prefers-reduced-motion`; la recuperación aún no tiene backend.
+- `npm run build` en `client/` y en la raíz: correctos. No se probó un login real en navegador.

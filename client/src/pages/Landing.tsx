@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Lenis from "lenis";
 import "lenis/dist/lenis.css";
 import gsap from "gsap";
@@ -74,6 +74,13 @@ function useCatalog<T>(path: string) {
 
 export default function Landing({ onBook }: Props) {
   const landing = useRef<HTMLElement>(null);
+  const [clientToken, setClientToken] = useState(() => localStorage.getItem("client_token") ?? "");
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const services = useCatalog<Service>("/api/services");
   const professionals = useCatalog<Professional>("/api/professionals");
   const address = import.meta.env.VITE_BRANCH_ADDRESS?.trim();
@@ -89,6 +96,41 @@ export default function Landing({ onBook }: Props) {
     { name: "TikTok" as const, url: tiktok },
     { name: "Facebook" as const, url: facebook },
   ];
+
+  useEffect(() => {
+    if (!loginOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape" && !loginLoading) setLoginOpen(false); };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [loginOpen, loginLoading]);
+
+  async function submitLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loginLoading) return;
+    setLoginError("");
+    setLoginLoading(true);
+    try {
+      const response = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword }) });
+      const result: { token?: string; error?: string } = await response.json();
+      if (!response.ok || !result.token) throw new Error(result.error || "No pudimos iniciar sesión.");
+      const profileResponse = await fetch("/api/auth/me", { headers: { Authorization: `Bearer ${result.token}` } });
+      const profile: { user?: { rol?: string } } = await profileResponse.json();
+      if (!profileResponse.ok || !profile.user?.rol) throw new Error("No pudimos verificar tu cuenta. Inténtalo de nuevo.");
+      if (["admin", "recepcion", "profesional"].includes(profile.user.rol)) {
+        localStorage.removeItem("client_token");
+        sessionStorage.setItem("staff_token", result.token);
+        sessionStorage.setItem("staff_login_notice", "Sesión iniciada. Te llevamos al Panel de Administración.");
+        window.location.assign("/admin");
+        return;
+      }
+      if (profile.user.rol !== "cliente") throw new Error("No pudimos identificar el destino de tu cuenta.");
+      localStorage.setItem("client_token", result.token);
+      setClientToken(result.token);
+      window.location.assign("/client-portal");
+    } catch (reason) {
+      setLoginError(reason instanceof Error ? reason.message : "No pudimos iniciar sesión.");
+    } finally { setLoginLoading(false); }
+  }
 
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
@@ -152,9 +194,28 @@ export default function Landing({ onBook }: Props) {
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
         <a href="#inicio" className="min-w-0 truncate font-display text-2xl tracking-widest text-gold sm:text-3xl">BARBERÍA PREMIUM</a>
         <div className="hidden flex-nowrap items-center gap-8 whitespace-nowrap text-xs font-bold uppercase tracking-widest text-cream/80 lg:flex"><a className="hover:text-gold" href="#experiencia">Experiencia</a><a className="hover:text-gold" href="#servicios">Servicios</a><a className="hover:text-gold" href="#equipo">Equipo</a><a className="hover:text-gold" href="#galeria">Galería</a></div>
-        <button type="button" onClick={onBook} className="shrink-0 rounded-[4px] border border-gold px-3 py-2 text-xs font-bold uppercase tracking-wider text-gold hover:bg-gold hover:text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold sm:px-5">Reservar</button>
+        <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+          {clientToken ? <a href="/client-portal" className="rounded-[4px] px-2 py-2 text-center text-xs font-bold uppercase tracking-wider text-gold hover:text-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold sm:px-3">Mi Cuenta</a> : <button type="button" onClick={() => { setLoginError(""); setLoginOpen(true); }} className="rounded-[4px] px-2 py-2 text-center text-xs font-bold uppercase tracking-wider text-gold hover:text-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold sm:px-3">Iniciar Sesión</button>}
+          <button type="button" onClick={onBook} className="shrink-0 rounded-[4px] border border-gold px-3 py-2 text-xs font-bold uppercase tracking-wider text-gold hover:bg-gold hover:text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold sm:px-5">Reservar</button>
+        </div>
       </div>
     </nav>
+
+    {loginOpen && <div className="login-backdrop fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-carbon/85 px-4 py-8 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !loginLoading) setLoginOpen(false); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="client-login-title" className="login-dialog my-auto w-full max-w-md overflow-hidden rounded-[6px] border border-gold/40 bg-[#211D1A] shadow-[0_28px_90px_rgba(0,0,0,0.65)]">
+        <div className="h-1 bg-gold" />
+        <div className="p-7 sm:p-10">
+          <div className="flex items-start justify-between gap-4"><div><p className={eyebrow}>Bienvenido de nuevo</p><h2 id="client-login-title" className="mt-3 font-display text-5xl leading-none text-cream sm:text-6xl">INICIAR SESIÓN</h2></div><button type="button" onClick={() => setLoginOpen(false)} disabled={loginLoading} aria-label="Cerrar ventana" className="rounded-[4px] px-2 text-2xl text-gold hover:text-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold">×</button></div>
+          <p className="mt-4 text-sm leading-relaxed text-cream/65">Tu espacio para volver a vivir la experiencia.</p>
+          <form onSubmit={submitLogin} className="mt-8 space-y-5">
+            <div><label htmlFor="client-login-email" className="mb-2 block text-xs font-bold uppercase tracking-widest text-gold">Email</label><input id="client-login-email" type="email" autoComplete="email" required maxLength={160} autoFocus value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} className="login-input w-full rounded-[4px] border border-cream/20 bg-carbon px-4 py-3.5 text-cream placeholder:text-cream/35 focus:outline-none" placeholder="tu@email.com" /></div>
+            <div><label htmlFor="client-login-password" className="mb-2 block text-xs font-bold uppercase tracking-widest text-gold">Contraseña</label><div className="relative"><input id="client-login-password" type={showPassword ? "text" : "password"} autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} className="login-input w-full rounded-[4px] border border-cream/20 bg-carbon px-4 py-3.5 pr-12 text-cream placeholder:text-cream/35 focus:outline-none" placeholder="Tu contraseña" /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"} aria-pressed={showPassword} className="absolute inset-y-0 right-2 flex w-10 items-center justify-center rounded-[4px] text-gold hover:text-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />{showPassword && <path d="M3 21 21 3" />}</svg></button></div><a href="#recuperar" onClick={(event) => event.preventDefault()} title="Recuperación de contraseña próximamente" className="mt-2 inline-block text-xs font-bold text-gold/80 underline-offset-4 hover:underline">¿Olvidaste tu contraseña? <span className="text-cream/45">Próximamente</span></a></div>
+            {loginError && <p role="alert" className="rounded-[4px] border-l-2 border-[#C1292E] bg-[#C1292E]/10 px-3 py-2 text-sm text-cream">{loginError}</p>}
+            <button type="submit" disabled={loginLoading} className={`${primary} flex w-full items-center justify-center gap-3 disabled:cursor-wait disabled:opacity-60`}>{loginLoading ? <><span className="login-spinner h-5 w-5 rounded-full border-2 border-carbon/30 border-t-carbon" aria-hidden="true" />Verificando...</> : "Entrar a mi cuenta"}</button>
+          </form>
+        </div>
+      </section>
+    </div>}
 
     <section id="inicio" className="relative isolate flex min-h-[calc(100svh-65px)] items-center overflow-hidden px-4 py-20 sm:px-6 lg:px-8" aria-labelledby="hero-title">
       <img data-parallax-image src={photos.hero} alt="Barbero realizando un servicio de precisión" className="absolute inset-0 -z-20 h-full w-full max-w-full object-cover grayscale" fetchPriority="high" />
@@ -185,6 +246,16 @@ export default function Landing({ onBook }: Props) {
     <section id="galeria" className="bg-[#211D1A]" aria-labelledby="gallery-title"><div className={section}><div className="flex flex-wrap items-end justify-between gap-6"><div><p className={eyebrow}>Detalles que hablan</p><h2 id="gallery-title" className={`${heading} mt-4`}>GALERÍA / PORTAFOLIO</h2></div><p className="text-sm text-cream/65">Imágenes editoriales de referencia.</p></div><div className="mt-11 grid auto-rows-[220px] grid-cols-2 gap-3 sm:auto-rows-[300px] lg:grid-cols-4">{photos.gallery.map((item, index) => <figure key={item.src} className={`gallery-card relative overflow-hidden bg-[#2A2A2A] ${item.wide ? "col-span-2" : "col-span-1"}`}><img src={item.src} alt={item.alt} loading="lazy" className="gallery-image h-full w-full object-cover grayscale sepia-[.25]" /><div className="gallery-overlay absolute inset-0 bg-gradient-to-t from-carbon via-carbon/75 to-transparent opacity-0" /><figcaption className="gallery-caption absolute bottom-4 left-4 right-4 text-cream opacity-0"><span className="block text-xs font-bold uppercase tracking-widest text-gold">Imagen referencial · {professionals.items[index % professionals.items.length]?.nombre ?? "Barbería Premium"}</span><span className="mt-2 block font-display text-2xl sm:text-3xl">{item.alt}</span></figcaption></figure>)}</div></div></section>
 
     <section id="testimonios" className="bg-cream text-[#1F1A17]" aria-labelledby="reviews-title"><div className={section}><p className="text-xs font-bold uppercase tracking-[0.3em] text-whiskey">La voz de la experiencia</p><h2 id="reviews-title" className={`${heading} mt-4`}>LO QUE SE SIENTE</h2><p className="mt-4 text-sm text-[#1F1A17]/75">Reseñas de muestra para visualizar esta sección.</p><div className="mt-11 grid gap-4 md:grid-cols-3">{sampleReviews.map((review, index) => <blockquote key={review} className="flex flex-col border-t-2 border-whiskey bg-[#EBE4D8] p-6 sm:p-8"><span aria-label="Cinco estrellas" className="text-2xl tracking-[0.18em] text-whiskey">★★★★★</span><p className="mt-6 text-lg leading-relaxed">“{review}”</p><footer className="mt-auto pt-8 text-xs font-bold uppercase tracking-widest text-[#1F1A17]/75">Cliente de muestra {index + 1}</footer></blockquote>)}</div></div></section>
+
+    <section id="antes-de-tu-visita" className="bg-carbon" aria-labelledby="visit-policy-title"><div className={section}>
+      <p className={eyebrow}>Detalles para disfrutar tu experiencia</p>
+      <h2 id="visit-policy-title" className={`${heading} mt-4`}>ANTES DE TU VISITA</h2>
+      <div className="mt-10 grid gap-4 md:grid-cols-3">
+        <article className="border-t-2 border-gold bg-[#2A2A2A] p-6"><h3 className="font-display text-3xl text-gold">CANCELACIONES</h3><p className="mt-3 leading-relaxed text-cream/80">Si cambian tus planes, cancela con al menos 2 horas de anticipación.</p></article>
+        <article className="border-t-2 border-gold bg-[#2A2A2A] p-6"><h3 className="font-display text-3xl text-gold">PUNTUALIDAD</h3><p className="mt-3 leading-relaxed text-cream/80">Tienes 10 minutos de cortesía después de la hora de tu cita.</p></article>
+        <article className="border-t-2 border-gold bg-[#2A2A2A] p-6"><h3 className="font-display text-3xl text-gold">BEBIDA DE CORTESÍA</h3><p className="mt-3 leading-relaxed text-cream/80">Disfruta una bebida de cortesía durante tu visita.</p></article>
+      </div>
+    </div></section>
 
     <section id="visitanos" className="bg-[#211D1A]" aria-labelledby="visit-title"><div className={section}>
       <p className={eyebrow}>Estamos cerca</p><h2 id="visit-title" className={`${heading} mt-4`}>VISÍTANOS</h2>
