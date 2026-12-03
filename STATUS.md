@@ -83,3 +83,12 @@
 - `npm run build` en raíz y en `client/`: correctos.
 - Prueba manual HTTP/BD con cita y admin temporales: salto directo a `completada` 400; Confirmar 200; Check-in 200; estado final `en_atencion`; dos registros de auditoría con el actor y las transiciones correctas. Se retiraron los datos temporales. No se efectuó una prueba de clic en navegador.
 - Siguiente paso sugerido: comprobar visualmente la interacción en `/admin` con una cuenta de staff y una cita real del día.
+
+## Ticket 11: Modo TV / Sala
+
+- `GET /api/public/queue/today` es público y devuelve solo citas de hoy en `confirmada` o `en_atencion`, ordenadas por inicio. Calcula hoy con la zona horaria de cada sucursal y responde exclusivamente `nombre_privado`, `servicio`, `profesional`, `estado` y `hora_inicio`. El nombre del cliente se reduce a primer nombre e inicial del apellido.
+- La vista `/tv` muestra la cola con tipografía grande, alto contraste y diseño responsivo, sin controles. Consulta la API al entrar y cada 30 segundos. Un cambio de `confirmada` a `en_atencion` activa un pulso breve, respetando `prefers-reduced-motion`.
+- `npm run build` en raíz y en `client/`: correctos.
+- Prueba manual HTTP/BD con cita temporal: no apareció en `pendiente`; apareció como `Josue C.` en `confirmada`; tras check-in apareció en `en_atencion`. La respuesta tenía exactamente los cinco campos permitidos, sin apellido completo, teléfono, email ni precio. Se retiraron los datos temporales. La verificación visual de `/tv` en navegador queda pendiente.
+- Siguiente paso sugerido: comprobar la vista `/tv` en la pantalla de sala con una cita real y el panel abierto.
+- Tras reiniciar el backend, `GET /api/public/queue/today` respondió 200 JSON; `/tv` en Vite respondió 200 HTML.

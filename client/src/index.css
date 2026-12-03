@@ -10,3 +10,12 @@
 }
 
 body { margin: 0; min-width: 320px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tv-queue-pulse { animation: tv-queue-pulse 800ms ease-out; }
+  @keyframes tv-queue-pulse {
+    0% { opacity: 0.65; transform: scale(0.99); }
+    50% { opacity: 1; transform: scale(1.01); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+}
