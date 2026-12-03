@@ -26,6 +26,9 @@ const eyebrow = "text-xs font-bold uppercase tracking-[0.3em] text-gold";
 const section = "mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24";
 const primary = "rounded-[4px] bg-gold px-7 py-3.5 text-sm font-bold uppercase tracking-[0.14em] text-carbon hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-opacity";
 const currency = new Intl.NumberFormat("es-VE", { style: "currency", currency: "USD" });
+const formatPhone = (digits: string) => digits.length >= 11
+  ? `+${digits.slice(0, -10)} ${digits.slice(-10, -7)} ${digits.slice(-7, -4)} ${digits.slice(-4)}`
+  : `+${digits}`;
 
 function Icon({ children }: { children: ReactNode }) {
   return <svg viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
@@ -42,6 +45,15 @@ const sampleReviews = [
   "Buen ambiente, conversación tranquila y un resultado que se ve bien incluso semanas después.",
   "El servicio tiene ese equilibrio entre precisión y comodidad que hace querer volver.",
 ];
+const heroWords = ["EL", "ARTE", "DE", "VERTE", "BIEN."];
+
+function SocialIcon({ name }: { name: "Instagram" | "TikTok" | "Facebook" }) {
+  return <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {name === "Instagram" ? <><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><path d="M17.5 6.5h.01" /></>
+      : name === "TikTok" ? <><path d="M14 3v11.5a4.5 4.5 0 1 1-4.5-4.5" /><path d="M14 3c.5 3 2.5 5 6 5" /></>
+        : <path d="M15 21v-8h3l.5-4H15V7c0-1 .5-1.5 1.5-1.5H19V2h-3c-3 0-5 2-5 5v2H8v4h3v8" />}
+  </svg>;
+}
 
 function useCatalog<T>(path: string) {
   const [items, setItems] = useState<T[]>([]);
@@ -66,8 +78,17 @@ export default function Landing({ onBook }: Props) {
   const professionals = useCatalog<Professional>("/api/professionals");
   const address = import.meta.env.VITE_BRANCH_ADDRESS?.trim();
   const whatsapp = import.meta.env.VITE_WHATSAPP_NUMBER?.replace(/\D/g, "");
+  const whatsappLink = `https://wa.me/${whatsapp || "0000000000"}?text=${encodeURIComponent("Hola, quiero reservar una cita.")}`;
+  const phoneDisplay = import.meta.env.VITE_PHONE_DISPLAY?.trim() || (whatsapp ? formatPhone(whatsapp) : "+00 000 000 0000 · demostración");
+  const mapQuery = import.meta.env.VITE_MAP_QUERY?.trim() || "Caracas, Venezuela";
   const instagram = import.meta.env.VITE_INSTAGRAM_URL?.trim();
+  const tiktok = import.meta.env.VITE_TIKTOK_URL?.trim();
   const facebook = import.meta.env.VITE_FACEBOOK_URL?.trim();
+  const socialLinks = [
+    { name: "Instagram" as const, url: instagram },
+    { name: "TikTok" as const, url: tiktok },
+    { name: "Facebook" as const, url: facebook },
+  ];
 
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
@@ -85,7 +106,11 @@ export default function Landing({ onBook }: Props) {
       const tick = (time: number) => lenis.raf(time * 1000);
       gsap.ticker.add(tick);
       const context = gsap.context(() => {
-        gsap.fromTo("[data-hero-word]", { y: -140, opacity: 0 }, { y: 0, opacity: 1, duration: 1.15, delay: 0.15, stagger: 0.2, ease: "power3.out" });
+        gsap.fromTo("[data-hero-word]", { yPercent: 110, opacity: 0 }, { yPercent: 0, opacity: 1, duration: 0.9, delay: 0.15, stagger: 0.12, ease: "power3.out" });
+        gsap.fromTo("[data-parallax-image]", { yPercent: 0, scale: 1.15 }, {
+          yPercent: -15, scale: 1.15, ease: "none",
+          scrollTrigger: { trigger: "#inicio", start: "top top", end: "bottom top", scrub: true },
+        });
         const strokes = landing.current?.querySelectorAll<SVGGeometryElement>("[data-draw-icon] path, [data-draw-icon] circle");
         strokes?.forEach((stroke) => {
           const length = stroke.getTotalLength();
@@ -95,9 +120,26 @@ export default function Landing({ onBook }: Props) {
           });
         });
       }, landing);
+      const magneticListeners: Array<() => void> = [];
+      if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+        landing.current.querySelectorAll<HTMLElement>("[data-magnetic]").forEach((button) => {
+          const moveX = gsap.quickTo(button, "x", { duration: 0.25, ease: "power3.out" });
+          const moveY = gsap.quickTo(button, "y", { duration: 0.25, ease: "power3.out" });
+          const move = (event: PointerEvent) => {
+            const rect = button.getBoundingClientRect();
+            const deltaX = event.clientX - rect.left - rect.width / 2;
+            const deltaY = event.clientY - rect.top - rect.height / 2;
+            if (Math.hypot(deltaX, deltaY) > Math.max(rect.width, rect.height) / 2 + 80) { moveX(0); moveY(0); return; }
+            moveX(deltaX * 0.16);
+            moveY(deltaY * 0.16);
+          };
+          document.addEventListener("pointermove", move);
+          magneticListeners.push(() => { document.removeEventListener("pointermove", move); gsap.killTweensOf(button); button.style.transform = ""; });
+        });
+      }
       ScrollTrigger.refresh();
       console.log("GSAP y Lenis inicializados");
-      cleanup = () => { context.revert(); gsap.ticker.remove(tick); lenis.off("scroll", ScrollTrigger.update); lenis.destroy(); };
+      cleanup = () => { magneticListeners.forEach((remove) => remove()); context.revert(); gsap.ticker.remove(tick); lenis.off("scroll", ScrollTrigger.update); lenis.destroy(); };
     };
     setup();
     motion.addEventListener("change", setup);
@@ -115,13 +157,13 @@ export default function Landing({ onBook }: Props) {
     </nav>
 
     <section id="inicio" className="relative isolate flex min-h-[calc(100svh-65px)] items-center overflow-hidden px-4 py-20 sm:px-6 lg:px-8" aria-labelledby="hero-title">
-      <img src={photos.hero} alt="Barbero realizando un servicio de precisión" className="absolute inset-0 -z-20 h-full w-full max-w-full object-cover grayscale" fetchPriority="high" />
+      <img data-parallax-image src={photos.hero} alt="Barbero realizando un servicio de precisión" className="absolute inset-0 -z-20 h-full w-full max-w-full object-cover grayscale" fetchPriority="high" />
       <div className="absolute inset-0 -z-10 bg-gradient-to-r from-carbon via-carbon/90 to-carbon/45" />
       <div className="mx-auto w-full max-w-4xl text-center">
         <p className={eyebrow}>Un ritual. Un estilo. Tu momento.</p>
-        <h1 id="hero-title" className="mx-auto mt-5 max-w-4xl break-words font-display text-[clamp(3.5rem,9vw,8rem)] leading-[0.9] tracking-wide text-cream"><span className="inline-block overflow-hidden"><span data-hero-word className="inline-block">EL ARTE DE</span></span>{" "}<span className="inline-block overflow-hidden text-gold"><span data-hero-word className="inline-block">VERTE BIEN.</span></span></h1>
+        <h1 id="hero-title" className="mx-auto mt-5 max-w-4xl break-words font-display text-[clamp(3.5rem,9vw,8rem)] leading-[0.9] tracking-wide text-cream">{heroWords.map((word, index) => <span key={word} className={`inline-block overflow-hidden align-bottom ${index >= 3 ? "text-gold" : ""}`}><span data-hero-word className="inline-block">{word}</span></span>).reduce<ReactNode[]>((result, word, index) => index ? [...result, " ", word] : [word], [])}</h1>
         <p className="mx-auto mt-8 max-w-xl text-base leading-relaxed text-cream sm:text-xl">Cortes precisos, atención memorable y un espacio hecho para disfrutar cada visita.</p>
-        <div className="mt-9 flex flex-wrap items-center justify-center gap-5"><button type="button" onClick={onBook} className={primary}>Reservar Cita</button><a href="#experiencia" className="border-b border-gold pb-1 text-sm font-bold uppercase tracking-wider text-cream hover:text-gold">Descubre la experiencia</a></div>
+        <div className="mt-9 flex flex-wrap items-center justify-center gap-5"><button data-magnetic type="button" onClick={onBook} className={primary}>Reservar Cita</button><a href="#experiencia" className="border-b border-gold pb-1 text-sm font-bold uppercase tracking-wider text-cream hover:text-gold">Descubre la experiencia</a></div>
       </div>
       <span className="absolute bottom-6 right-5 text-xs uppercase tracking-widest text-cream/75 sm:right-8">Caracas · Venezuela</span>
     </section>
@@ -144,6 +186,22 @@ export default function Landing({ onBook }: Props) {
 
     <section id="testimonios" className="bg-cream text-[#1F1A17]" aria-labelledby="reviews-title"><div className={section}><p className="text-xs font-bold uppercase tracking-[0.3em] text-whiskey">La voz de la experiencia</p><h2 id="reviews-title" className={`${heading} mt-4`}>LO QUE SE SIENTE</h2><p className="mt-4 text-sm text-[#1F1A17]/75">Reseñas de muestra para visualizar esta sección.</p><div className="mt-11 grid gap-4 md:grid-cols-3">{sampleReviews.map((review, index) => <blockquote key={review} className="flex flex-col border-t-2 border-whiskey bg-[#EBE4D8] p-6 sm:p-8"><span aria-label="Cinco estrellas" className="text-2xl tracking-[0.18em] text-whiskey">★★★★★</span><p className="mt-6 text-lg leading-relaxed">“{review}”</p><footer className="mt-auto pt-8 text-xs font-bold uppercase tracking-widest text-[#1F1A17]/75">Cliente de muestra {index + 1}</footer></blockquote>)}</div></div></section>
 
-    <footer className="bg-carbon" aria-label="Información de la barbería"><div className={`${section} pb-10`}><div className="grid gap-12 border-b border-gold/25 pb-14 md:grid-cols-2 lg:grid-cols-4"><div className="lg:col-span-2"><p className="font-display text-5xl leading-none text-gold">BARBERÍA PREMIUM</p><p className="mt-5 max-w-sm leading-relaxed text-cream/70">El oficio de verte bien, en un espacio para disfrutar cada visita.</p><button type="button" onClick={onBook} className={`${primary} mt-7`}>Reservar Cita</button></div><div><h2 className="text-xs font-bold uppercase tracking-widest text-gold">Ubicación y horario</h2><p className="mt-5 leading-relaxed text-cream/80">{address || "Caracas, Venezuela · Dirección por confirmar"}</p><p className="mt-3 leading-relaxed text-cream/80">Lunes a sábado<br />09:00 – 18:00</p></div><div><h2 className="text-xs font-bold uppercase tracking-widest text-gold">Conversemos</h2>{whatsapp ? <a className="mt-5 inline-block rounded-[4px] border border-gold px-5 py-3 font-bold text-gold hover:bg-gold hover:text-carbon" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent("Hola, quiero reservar una cita.")}`} target="_blank" rel="noopener noreferrer">WhatsApp ↗</a> : <button type="button" disabled className="mt-5 rounded-[4px] border border-gold/40 px-5 py-3 text-gold/70">WhatsApp · Próximamente</button>}<div className="mt-6 flex flex-wrap gap-4 text-sm">{instagram ? <a className="text-cream/80 hover:text-gold" href={instagram} target="_blank" rel="noopener noreferrer">Instagram ↗</a> : <span className="text-cream/50">Instagram</span>}{facebook ? <a className="text-cream/80 hover:text-gold" href={facebook} target="_blank" rel="noopener noreferrer">Facebook ↗</a> : <span className="text-cream/50">Facebook</span>}</div></div></div><p className="pt-7 text-xs uppercase tracking-wider text-cream/55">© {new Date().getFullYear()} Barbería Premium</p></div></footer>
+    <section id="visitanos" className="bg-[#211D1A]" aria-labelledby="visit-title"><div className={section}>
+      <p className={eyebrow}>Estamos cerca</p><h2 id="visit-title" className={`${heading} mt-4`}>VISÍTANOS</h2>
+      <div className="mt-10 grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)] lg:items-stretch">
+        <div className="overflow-hidden border border-gold/30 bg-[#2A2A2A]"><iframe title="Mapa de ubicación de referencia de la barbería" src={`https://www.google.com/maps?q=${encodeURIComponent(mapQuery)}&output=embed`} loading="lazy" referrerPolicy="no-referrer-when-downgrade" className="map-frame h-[320px] w-full border-0 sm:h-[420px]" /></div>
+        <div className="flex flex-col justify-center border-t-2 border-gold bg-[#2A2A2A] p-7 sm:p-9"><p className="text-xs font-bold uppercase tracking-widest text-gold">Dirección</p><p className="mt-3 text-xl leading-relaxed">{address || "Caracas, Venezuela · ubicación de referencia"}</p><p className="mt-7 text-xs font-bold uppercase tracking-widest text-gold">Teléfono</p><p className="mt-3 text-xl">{phoneDisplay}</p><p className="mt-7 text-xs font-bold uppercase tracking-widest text-gold">Horario</p><p className="mt-3 text-xl">Lunes a sábado · 09:00–18:00</p></div>
+      </div>
+    </div></section>
+
+    <footer className="bg-carbon" aria-label="Información de la barbería"><div className={`${section} pb-10`}>
+      <div className="grid gap-12 border-b border-gold/25 pb-14 md:grid-cols-2 lg:grid-cols-4">
+        <div className="lg:col-span-2"><p className="font-display text-5xl leading-none text-gold">BARBERÍA PREMIUM</p><p className="mt-5 max-w-sm leading-relaxed text-cream/70">El oficio de verte bien, en un espacio para disfrutar cada visita.</p><button type="button" onClick={onBook} className={`${primary} mt-7`}>Reservar Cita</button></div>
+        <div><h2 className="text-xs font-bold uppercase tracking-widest text-gold">Ubicación y horario</h2><p className="mt-5 leading-relaxed text-cream/80">{address || "Caracas, Venezuela · dirección por confirmar"}</p><p className="mt-3 leading-relaxed text-cream/80">Lunes a sábado<br />09:00 – 18:00</p></div>
+        <div><h2 className="text-xs font-bold uppercase tracking-widest text-gold">Conversemos</h2><p className="mt-5 text-cream/80">{phoneDisplay}</p><a className="mt-4 inline-block rounded-[4px] border border-gold px-5 py-3 font-bold text-gold hover:bg-gold hover:text-carbon" href={whatsappLink} target="_blank" rel="noopener noreferrer">WhatsApp {whatsapp ? "↗" : "· Demo"}</a><div className="mt-6 flex gap-5 text-gold">{socialLinks.map(({ name, url }) => url ? <a key={name} href={url} target="_blank" rel="noopener noreferrer" aria-label={name} className="hover:text-cream"><SocialIcon name={name} /></a> : <span key={name} title={`${name} por configurar`} aria-label={`${name} por configurar`} className="text-gold/50"><SocialIcon name={name} /></span>)}</div></div>
+      </div><p className="pt-7 text-xs uppercase tracking-wider text-cream/55">© {new Date().getFullYear()} Barbería Premium</p>
+    </div></footer>
+
+    <a data-magnetic href={whatsappLink} target="_blank" rel="noopener noreferrer" aria-label={whatsapp ? "Escribir por WhatsApp" : "WhatsApp de demostración; número por configurar"} title={whatsapp ? "Escríbenos por WhatsApp" : "Número de demostración"} className="whatsapp-fab fixed bottom-5 right-5 z-40 flex h-16 w-16 items-center justify-center rounded-full border-2 border-carbon bg-gold text-carbon shadow-lg shadow-black/40 sm:bottom-7 sm:right-7"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20.5 11.7a8.5 8.5 0 0 1-12.4 7.5L3 20l1-4.9a8.5 8.5 0 1 1 16.5-3.4Z" /><path d="M8.5 8.2c-.4.3-.6.8-.5 1.5.3 2.2 2.8 4.7 5 5.1.7.1 1.2-.1 1.6-.5l.6-1.1-1.9-.9-.8.7c-1.1-.5-2-1.4-2.5-2.5l.7-.8-.9-1.9-1.3.4Z" /></svg></a>
   </main>;
 }

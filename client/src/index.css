@@ -38,3 +38,13 @@ body { margin: 0; min-width: 320px; }
   .gallery-overlay { opacity: .7; }
   .gallery-caption { opacity: 1; }
 }
+
+.map-frame { filter: grayscale(1) invert(.9) contrast(.9); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .whatsapp-fab::before { content: ""; position: absolute; inset: -4px; border: 2px solid #C9A96E; border-radius: 9999px; pointer-events: none; animation: whatsapp-pulse 2.8s ease-out infinite; }
+  @keyframes whatsapp-pulse {
+    0% { opacity: .65; transform: scale(1); }
+    70%, 100% { opacity: 0; transform: scale(1.55); }
+  }
+}

@@ -138,3 +138,12 @@
 
 - Se hizo más visible la entrada del título del Hero y el efecto de scroll de Lenis. El cursor dorado ahora se monta en `document.body` con `z-index: 9999` y `pointer-events: none`.
 - La consola muestra `GSAP y Lenis inicializados` cuando ambos se activan; si el sistema pide movimiento reducido, informa que están desactivados. `npm run build` en `client/`: correcto; Vite sirve la versión actual del componente. No se pudo inspeccionar una consola de navegador desde este entorno.
+
+## Ticket 15: contacto y motion avanzado
+
+- La landing añadió un botón flotante de WhatsApp con pulso dorado y enlace `wa.me`. Hasta configurar `VITE_WHATSAPP_NUMBER`, usa un número de demostración identificado en el enlace y el teléfono visible.
+- La sección «Visítanos» muestra un mapa embebido de Google con tono oscuro, dirección, teléfono y horario. El footer incluye iconos SVG dorados de Instagram, TikTok y Facebook; sus enlaces y la ubicación se configuran con variables `VITE_*` de `client/.env.example`.
+- El Hero usa reveal escalonado de cinco palabras; su imagen tiene parallax con ScrollTrigger. El CTA principal y el botón flotante responden con movimiento magnético al acercar el puntero.
+- `prefers-reduced-motion` desactiva las animaciones nuevas. `gsap.context()` revierte el parallax y el reveal; el efecto limpia también listeners magnéticos, ticker y Lenis al desmontarse.
+- `npm run build` en `client/`: correcto. Se comprobó en código la inicialización y limpieza de `useEffect`; no se realizó inspección visual en navegador.
+- Siguiente paso sugerido: configurar número, dirección, mapa y enlaces reales antes de publicar.
