@@ -7,7 +7,7 @@ export const adminRouter = Router();
 const transitions: Record<string, string[]> = {
   pendiente: ["confirmada", "cancelada"],
   confirmada: ["en_atencion", "cancelada", "no_asistio"],
-  en_atencion: ["completada", "cancelada"],
+  en_atencion: ["cancelada"],
 };
 
 adminRouter.get("/appointments/today", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
@@ -15,7 +15,7 @@ adminRouter.get("/appointments/today", requireAuth, requireRole(["admin", "recep
     const result = await pool.query(
       `SELECT c.id, c.cliente_nombre, c.cliente_telefono,
               s.nombre AS servicio_nombre, p.nombre AS profesional_nombre,
-              c.inicio_en, c.fin_en, c.estado, suc.zona_horaria
+              c.inicio_en, c.fin_en, c.estado, c.precio_aplicado, suc.zona_horaria
        FROM citas c
        JOIN sucursales suc ON suc.id = c.sucursal_id
        JOIN servicios s ON s.id = c.servicio_id
@@ -29,6 +29,41 @@ adminRouter.get("/appointments/today", requireAuth, requireRole(["admin", "recep
     );
     res.json({ appointments: result.rows });
   } catch (error) { next(error); }
+});
+
+adminRouter.post("/appointments/:id/pay", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
+  const id = Number(req.params.id);
+  const { metodo_pago, propina } = req.body ?? {};
+  const tipText = typeof propina === "number" ? String(propina) : "";
+  if (!Number.isSafeInteger(id) || id < 1 || !["efectivo", "tarjeta", "transferencia"].includes(metodo_pago) || !/^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/.test(tipText)) {
+    res.status(400).json({ error: "Datos de pago inválidos" }); return;
+  }
+  const [whole, fraction = ""] = tipText.split(".");
+  const tipCents = BigInt(whole!) * 100n + BigInt(fraction.padEnd(2, "0"));
+  if (tipCents > 999999999999n) { res.status(400).json({ error: "Propina fuera de rango" }); return; }
+  const exactTip = `${whole}.${fraction.padEnd(2, "0")}`;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const current = await client.query<{ sucursal_id: number; estado: string; precio_aplicado: string; comision_pct_aplicado: string }>(`SELECT c.sucursal_id, c.estado, c.precio_aplicado, c.comision_pct_aplicado
+      FROM citas c JOIN usuarios staff ON staff.sucursal_id = c.sucursal_id
+      WHERE c.id = $1 AND staff.id = $2 FOR UPDATE OF c`, [id, req.user!.id]);
+    const appointment = current.rows[0];
+    if (!appointment) { await client.query("ROLLBACK"); res.status(404).json({ error: "Cita no encontrada" }); return; }
+    if (appointment.estado !== "en_atencion") { await client.query("ROLLBACK"); res.status(400).json({ error: "La cita debe estar en atención para cobrar" }); return; }
+    const payment = await client.query<{ id: number; monto: string; propina: string; comision: string }>(`INSERT INTO pagos (cita_id, sucursal_id, monto, propina, metodo, tipo)
+      VALUES ($1, $2, $3::numeric, $4::numeric, $5, 'servicio')
+      RETURNING id, monto, propina, (monto * $6::numeric / 100)::numeric(12,2) AS comision`,
+      [id, appointment.sucursal_id, appointment.precio_aplicado, exactTip, metodo_pago, appointment.comision_pct_aplicado]);
+    await client.query("UPDATE citas SET estado = 'completada' WHERE id = $1", [id]);
+    await client.query(`INSERT INTO auditoria_citas (cita_id, actor_usuario_id, estado_anterior, estado_nuevo)
+      VALUES ($1, $2, 'en_atencion', 'completada')`, [id, req.user!.id]);
+    await client.query("COMMIT");
+    res.status(201).json({ appointment: { id, estado: "completada" }, payment: payment.rows[0] });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    next(error);
+  } finally { client.release(); }
 });
 
 adminRouter.patch("/appointments/:id/status", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {

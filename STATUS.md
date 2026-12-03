@@ -92,3 +92,20 @@
 - Prueba manual HTTP/BD con cita temporal: no apareció en `pendiente`; apareció como `Josue C.` en `confirmada`; tras check-in apareció en `en_atencion`. La respuesta tenía exactamente los cinco campos permitidos, sin apellido completo, teléfono, email ni precio. Se retiraron los datos temporales. La verificación visual de `/tv` en navegador queda pendiente.
 - Siguiente paso sugerido: comprobar la vista `/tv` en la pantalla de sala con una cita real y el panel abierto.
 - Tras reiniciar el backend, `GET /api/public/queue/today` respondió 200 JSON; `/tv` en Vite respondió 200 HTML.
+
+## Ticket 12: liquidación de citas
+
+- `POST /api/admin/appointments/:id/pay` requiere staff de la sucursal de la cita. Acepta efectivo, tarjeta o transferencia y propina numérica no negativa con máximo dos decimales. Convierte la propina a texto decimal exacto para `NUMERIC(12,2)`; toma `precio_aplicado` y `comision_pct_aplicado` congelados de la cita. Dentro de una transacción bloquea la cita, registra el pago, la completa y crea la auditoría. Devuelve la comisión calculada con `NUMERIC`.
+- `/status` conserva las transiciones y cancelaciones, pero ya no permite `en_atencion → completada` sin cobro.
+- El panel muestra «Completar y Cobrar» en atención. El modal muestra el precio aplicado en USD, propina y método de pago; tras éxito actualiza la fila y cierra. Muestra carga y errores.
+- `npm run build` en raíz y en `client/`: correctos.
+- Prueba manual HTTP/BD con cita temporal: completar por `/status` devolvió 400; propina con tres decimales devolvió 400; cobro con propina 1.29 devolvió 201; segundo cobro devolvió 400. En `pagos` quedó un único registro con monto 24.35, propina 1.29 y método tarjeta; la cita quedó completada y se creó la auditoría. Se retiraron los datos temporales. No se hizo una prueba de clic en navegador.
+- Siguiente paso sugerido: comprobar el modal en `/admin` con una cita real en atención.
+
+## Bugfix: reservas después de completar una cita
+
+- La disponibilidad y la verificación transaccional de solapamiento consideran ocupadas solo las citas `pendiente`, `confirmada` y `en_atencion`. Las citas `completada`, `cancelada` y `no_asistio` liberan el hueco. El solapamiento sigue limitado al mismo profesional y usa el rango con buffer.
+- El frontend envía la hora de Caracas con offset `-04:00`; el backend la convierte a UTC antes de insertar en `TIMESTAMPTZ`. La prueba manual de 09:00 local guardó `13:00:00Z`, sin desfase incorrecto.
+- Se añadió un log de diagnóstico de desarrollo con profesional, rango UTC y IDs de citas conflictivas, sin datos del cliente. El frontend ahora distingue un conflicto de contacto de un horario ocupado en lugar de mostrar el mismo mensaje para todo 409.
+- `npm run build` en raíz y en `client/`: correctos. `npm test`: 9 pruebas aprobadas; la regresión confirma que una cita completada no bloquea el horario, una reserva nueva sí lo ocupa y el intento duplicado responde 409.
+- Prueba manual HTTP contra el backend reiniciado: disponibilidad para mañana 2026-12-04 ofreció 09:00 y la reserva respondió 201; se guardó `2026-12-04T13:00:00.000Z`. Se eliminaron la cita y el cliente temporales.

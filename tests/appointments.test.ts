@@ -14,6 +14,9 @@ let token: string;
 let appointmentId: number;
 let guestAppointmentId: number;
 let guestId: number;
+let completedId: number;
+let replacementId: number;
+let replacementClientId: number;
 
 function futureTuesday(): string {
   const date = new Date();
@@ -40,11 +43,13 @@ describe("reservas transaccionales", () => {
   afterAll(async () => {
     if (appointmentId) await pool.query("DELETE FROM citas WHERE id = $1", [appointmentId]);
     if (guestAppointmentId) await pool.query("DELETE FROM citas WHERE id = $1", [guestAppointmentId]);
+    if (replacementId) await pool.query("DELETE FROM citas WHERE id = $1", [replacementId]);
+    if (completedId) await pool.query("DELETE FROM citas WHERE id = $1", [completedId]);
     if (professionalId) {
       await pool.query("DELETE FROM horarios_profesional WHERE profesional_id = $1", [professionalId]);
       await pool.query("DELETE FROM perfiles_profesional WHERE usuario_id = $1", [professionalId]);
     }
-    if (clientId || professionalId || guestId) await pool.query("DELETE FROM usuarios WHERE id = ANY($1::int[])", [[clientId, professionalId, guestId].filter(Boolean)]);
+    if (clientId || professionalId || guestId || replacementClientId) await pool.query("DELETE FROM usuarios WHERE id = ANY($1::int[])", [[clientId, professionalId, guestId, replacementClientId].filter(Boolean)]);
     if (serviceId) await pool.query("DELETE FROM servicios WHERE id = $1", [serviceId]);
     if (branchId) await pool.query("DELETE FROM sucursales WHERE id = $1", [branchId]);
     await pool.end();
@@ -82,5 +87,23 @@ describe("reservas transaccionales", () => {
     expect(response.body.appointment.estado).toBe("pendiente");
     const user = await pool.query<{ password_hash: string }>("SELECT password_hash FROM usuarios WHERE id = $1", [guestId]);
     expect(user.rows[0]?.password_hash).toMatch(/^\$2/);
+  });
+
+  it("libera el horario de una cita completada y bloquea la nueva cita activa", async () => {
+    const start = `${futureTuesday()}T10:20:00-04:00`;
+    completedId = (await pool.query<{ id: number }>(`INSERT INTO citas
+      (sucursal_id, cliente_nombre, cliente_telefono, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado)
+      VALUES ($1, 'Cliente completado', '5551234000', $2, $3, $4, $5, 'completada', 20, 30, 45) RETURNING id`,
+      [branchId, professionalId, serviceId, start, `${futureTuesday()}T10:50:00-04:00`])).rows[0]!.id;
+    const availability = await request(app).get("/api/availability").query({ service_id: serviceId, date: futureTuesday(), professional_id: professionalId });
+    expect(availability.status).toBe(200);
+    expect(availability.body).toContain("10:20");
+    const payload = { service_id: serviceId, professional_id: professionalId, start_time: start, client_name: "Nuevo cliente", client_phone: `555${randomBytes(5).readUIntBE(0, 5)}` };
+    const booked = await request(app).post("/api/appointments").send(payload);
+    expect(booked.status).toBe(201);
+    replacementId = booked.body.appointment.id;
+    replacementClientId = booked.body.appointment.cliente_id;
+    const duplicate = await request(app).post("/api/appointments").send({ ...payload, client_phone: `555${randomBytes(5).readUIntBE(0, 5)}` });
+    expect(duplicate.status).toBe(409);
   });
 });

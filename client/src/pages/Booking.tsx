@@ -103,8 +103,11 @@ function Booking({ onExit }: Props) {
         body: JSON.stringify({ service_id: service.id, professional_id: professional?.id ?? null, start_time: startIso(date, time), client_name: name.trim(), client_phone: phone.trim(), client_email: email.trim() || null }),
       });
       if (response.status === 409) {
-        setTime(""); setAvailabilityState("loading"); setAvailabilityRetry((value) => value + 1);
-        setStep(4); setError("Ese horario acaba de ocuparse. Elige otro disponible.");
+        const body: { error?: string } = await response.json().catch(() => ({}));
+        if (body.error === "Horario ya no disponible") {
+          setTime(""); setAvailabilityState("loading"); setAvailabilityRetry((value) => value + 1);
+          setStep(4); setError("Ese horario acaba de ocuparse. Elige otro disponible.");
+        } else setError(body.error ?? "No se pudo confirmar la cita. Revisa tus datos.");
         return;
       }
       if (!response.ok) {
