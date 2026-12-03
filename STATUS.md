@@ -167,3 +167,28 @@
 - El portal también redirige al panel si encuentra un token válido de staff guardado antes como `client_token`.
 - El modal incorpora entrada con opacidad y escala, foco dorado, control para mostrar la contraseña, indicador «Verificando...» y enlace visual de recuperación. Las animaciones se desactivan con `prefers-reduced-motion`; la recuperación aún no tiene backend.
 - `npm run build` en `client/` y en la raíz: correctos. No se probó un login real en navegador.
+## Ticket 20: Portal VIP y cancelación de citas
+
+- Se añadieron `GET /api/me/appointments` para listar solo las citas del cliente autenticado y `PATCH /api/me/appointments/:id/cancel` para cancelar una cita propia en `pendiente` o `confirmada` con más de 2 horas de anticipación. La actualización y el registro en `auditoria_citas` ocurren en una transacción con bloqueo de fila.
+- El portal muestra tarjetas responsivas de citas, badges de estado, confirmación antes de cancelar y un pasaporte VIP visual con campos marcados como datos por completar. Los toasts de éxito/error se cierran tras 4 segundos; GSAP anima las tarjetas y `prefers-reduced-motion` desactiva la entrada animada.
+- `npm run build` en raíz y `client/`: correctos. `npm test -- tests/me.test.ts`: 2 pruebas correctas para autenticación, pertenencia, ventana de 2 horas, estados y auditoría. El toast se revisó en código; no se ejecutó una prueba visual en navegador.
+- Siguiente paso sugerido: revisar el portal en móvil y confirmar la política de cancelación con el negocio antes de publicar.
+## Ticket 22: registro de clientes desde el modal
+
+- `POST /api/auth/register` conserva bcrypt, exige contraseña de 8 caracteres y consentimiento para clientes, valida email y teléfono, rechaza duplicados, asigna `cliente` y sucursal 1 por defecto, guarda `consentimiento_datos` y devuelve un JWT en la respuesta de alta. La creación del usuario y del perfil se hace en una transacción.
+- El modal alterna entre «Iniciar Sesión» y «Crear Cuenta» con transición suave. El registro incluye nombre, email, teléfono, contraseña con control de visibilidad y aceptación obligatoria. Los campos muestran validación visual mientras se escriben.
+- El alta exitosa guarda `client_token`, cierra el modal y redirige a `/client-portal`, donde se muestra un toast de bienvenida. Las credenciales no se imprimen en consola; las solicitudes usan rutas relativas, por lo que el transporte hereda HTTPS cuando el sitio se sirve con HTTPS.
+- `npm run build` en raíz y `client/`: correctos. 10 pruebas en `auth.test.ts`, `appointments.test.ts` y `me.test.ts`: correctas; incluyen hash, consentimiento, duplicados, token y acceso inmediato a `/api/auth/me`. La redirección y el toast se revisaron en código, sin prueba visual en navegador.
+- Pendiente antes de publicar: enlazar el texto del consentimiento con una política de privacidad real y servir el sitio bajo HTTPS.
+## Ajuste del registro: scroll y contraseña
+
+- El diálogo de autenticación limita su altura al 90 % de la ventana y permite scroll interno, incluido en pantallas pequeñas; Lenis no intercepta el scroll dentro del modal.
+- El registro muestra una lista dinámica para longitud mínima de 8 caracteres, una mayúscula y un número. El backend exige las mismas tres reglas y devuelve un mensaje claro si falla.
+- `npm run build` en raíz y `client/`: correctos. `npm test -- tests/auth.test.ts`: 5 pruebas correctas, incluidos los casos sin mayúscula y sin número. No se realizó una inspección visual en navegador.
+## Bugfix de registro: servidor antiguo y errores visibles
+
+- Diagnóstico: el proceso local del puerto 3000 había arrancado antes del Ticket 22. El correo consultado existía como `cliente` con contraseña, pero sin sucursal ni perfil; esa versión respondía sin token, lo que activaba el mensaje genérico del frontend.
+- Se reinició el backend con el build actual. El registro ahora firma el JWT antes del `COMMIT`; cualquier fallo previo revierte usuario y perfil. Los logs de registro identifican fase, código y restricción del error sin imprimir contraseñas ni datos de contacto.
+- El correo duplicado devuelve HTTP 409 con «Este correo ya está registrado». El frontend muestra el texto exacto de `error` enviado por la API y distingue una respuesta 201 sin token de un error del servidor.
+- Se reparó únicamente el registro existente afectado: sucursal 1 y perfil de cliente. `consentimiento_datos` quedó en `false` porque la versión anterior no registró esa aceptación; no se modificó la contraseña.
+- `npm run build` en raíz y `client/`: correctos. `tests/auth.test.ts`: 5 pruebas correctas. Prueba HTTP local: alta temporal con token, usuario y perfil; segundo intento 409 con mensaje correcto. Se eliminó la cuenta temporal.

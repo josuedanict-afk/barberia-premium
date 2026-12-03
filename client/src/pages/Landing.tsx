@@ -81,6 +81,23 @@ export default function Landing({ onBook }: Props) {
   const [loginError, setLoginError] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [registerName, setRegisterName] = useState("");
+  const [registerEmail, setRegisterEmail] = useState("");
+  const [registerPhone, setRegisterPhone] = useState("");
+  const [registerPassword, setRegisterPassword] = useState("");
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [phoneTouched, setPhoneTouched] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
+  const registerEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(registerEmail.trim());
+  const registerPhoneValid = /^\+?[0-9 ()-]{7,30}$/.test(registerPhone.trim()) && /\d/.test(registerPhone);
+  const passwordRules = [
+    { label: "Mínimo 8 caracteres", valid: registerPassword.length >= 8 },
+    { label: "Al menos una letra mayúscula", valid: /[A-Z]/.test(registerPassword) },
+    { label: "Al menos un número", valid: /\d/.test(registerPassword) },
+  ];
+  const registerPasswordValid = passwordRules.every((rule) => rule.valid);
   const services = useCatalog<Service>("/api/services");
   const professionals = useCatalog<Professional>("/api/professionals");
   const address = import.meta.env.VITE_BRANCH_ADDRESS?.trim();
@@ -129,6 +146,30 @@ export default function Landing({ onBook }: Props) {
       window.location.assign("/client-portal");
     } catch (reason) {
       setLoginError(reason instanceof Error ? reason.message : "No pudimos iniciar sesión.");
+    } finally { setLoginLoading(false); }
+  }
+
+  async function submitRegistration(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loginLoading || !registerName.trim() || !registerEmailValid || !registerPhoneValid || !registerPasswordValid || !privacyAccepted) return;
+    setLoginError("");
+    setLoginLoading(true);
+    try {
+      const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nombre: registerName.trim(), email: registerEmail.trim(), telefono: registerPhone.trim(), password: registerPassword, consentimiento_datos: true }),
+      });
+      const result: { token?: string; error?: string } | null = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || (response.status >= 500 ? "Error interno del servidor" : "No se pudo completar el registro"));
+      if (!result?.token) throw new Error("Tu cuenta se creó, pero no se pudo iniciar sesión. Entra con tu correo y contraseña.");
+      localStorage.setItem("client_token", result.token);
+      setClientToken(result.token);
+      setLoginOpen(false);
+      sessionStorage.setItem("client_welcome_notice", "¡Bienvenido a Barbería Premium! Tu cuenta está lista.");
+      window.location.assign("/client-portal");
+    } catch (reason) {
+      setLoginError(reason instanceof Error ? reason.message : "Error interno del servidor");
     } finally { setLoginLoading(false); }
   }
 
@@ -202,17 +243,28 @@ export default function Landing({ onBook }: Props) {
     </nav>
 
     {loginOpen && <div className="login-backdrop fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-carbon/85 px-4 py-8 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !loginLoading) setLoginOpen(false); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="client-login-title" className="login-dialog my-auto w-full max-w-md overflow-hidden rounded-[6px] border border-gold/40 bg-[#211D1A] shadow-[0_28px_90px_rgba(0,0,0,0.65)]">
+      <section role="dialog" aria-modal="true" aria-labelledby="client-login-title" data-lenis-prevent className="login-dialog my-auto max-h-[90vh] max-h-[90dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-[6px] border border-gold/40 bg-[#211D1A] shadow-[0_28px_90px_rgba(0,0,0,0.65)]">
         <div className="h-1 bg-gold" />
         <div className="p-7 sm:p-10">
-          <div className="flex items-start justify-between gap-4"><div><p className={eyebrow}>Bienvenido de nuevo</p><h2 id="client-login-title" className="mt-3 font-display text-5xl leading-none text-cream sm:text-6xl">INICIAR SESIÓN</h2></div><button type="button" onClick={() => setLoginOpen(false)} disabled={loginLoading} aria-label="Cerrar ventana" className="rounded-[4px] px-2 text-2xl text-gold hover:text-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold">×</button></div>
-          <p className="mt-4 text-sm leading-relaxed text-cream/65">Tu espacio para volver a vivir la experiencia.</p>
-          <form onSubmit={submitLogin} className="mt-8 space-y-5">
+          <div className="flex items-start justify-between gap-4"><div><p className={eyebrow}>{authMode === "login" ? "Bienvenido de nuevo" : "Tu experiencia comienza aquí"}</p><h2 id="client-login-title" className="mt-3 font-display text-5xl leading-none text-cream sm:text-6xl">{authMode === "login" ? "INICIAR SESIÓN" : "CREAR CUENTA"}</h2></div><button type="button" onClick={() => setLoginOpen(false)} disabled={loginLoading} aria-label="Cerrar ventana" className="rounded-[4px] px-2 text-2xl text-gold hover:text-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold">×</button></div>
+          <p className="mt-4 text-sm leading-relaxed text-cream/65">{authMode === "login" ? "Tu espacio para volver a vivir la experiencia." : "Reserva con facilidad y guarda tus citas en un solo lugar."}</p>
+          <div key={authMode} className="auth-form-enter">
+          {authMode === "login" ? <form onSubmit={submitLogin} className="mt-8 space-y-5">
             <div><label htmlFor="client-login-email" className="mb-2 block text-xs font-bold uppercase tracking-widest text-gold">Email</label><input id="client-login-email" type="email" autoComplete="email" required maxLength={160} autoFocus value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} className="login-input w-full rounded-[4px] border border-cream/20 bg-carbon px-4 py-3.5 text-cream placeholder:text-cream/35 focus:outline-none" placeholder="tu@email.com" /></div>
             <div><label htmlFor="client-login-password" className="mb-2 block text-xs font-bold uppercase tracking-widest text-gold">Contraseña</label><div className="relative"><input id="client-login-password" type={showPassword ? "text" : "password"} autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} className="login-input w-full rounded-[4px] border border-cream/20 bg-carbon px-4 py-3.5 pr-12 text-cream placeholder:text-cream/35 focus:outline-none" placeholder="Tu contraseña" /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"} aria-pressed={showPassword} className="absolute inset-y-0 right-2 flex w-10 items-center justify-center rounded-[4px] text-gold hover:text-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />{showPassword && <path d="M3 21 21 3" />}</svg></button></div><a href="#recuperar" onClick={(event) => event.preventDefault()} title="Recuperación de contraseña próximamente" className="mt-2 inline-block text-xs font-bold text-gold/80 underline-offset-4 hover:underline">¿Olvidaste tu contraseña? <span className="text-cream/45">Próximamente</span></a></div>
             {loginError && <p role="alert" className="rounded-[4px] border-l-2 border-[#C1292E] bg-[#C1292E]/10 px-3 py-2 text-sm text-cream">{loginError}</p>}
             <button type="submit" disabled={loginLoading} className={`${primary} flex w-full items-center justify-center gap-3 disabled:cursor-wait disabled:opacity-60`}>{loginLoading ? <><span className="login-spinner h-5 w-5 rounded-full border-2 border-carbon/30 border-t-carbon" aria-hidden="true" />Verificando...</> : "Entrar a mi cuenta"}</button>
-          </form>
+          </form> : <form onSubmit={submitRegistration} className="mt-8 space-y-4">
+            <div><label htmlFor="register-name" className="mb-2 block text-xs font-bold uppercase tracking-widest text-gold">Nombre completo</label><input id="register-name" required maxLength={120} autoComplete="name" autoFocus value={registerName} onChange={(event) => setRegisterName(event.target.value)} className="login-input w-full rounded-[4px] border border-cream/20 bg-carbon px-4 py-3 text-cream focus:outline-none" /></div>
+            <div><label htmlFor="register-email" className="mb-2 block text-xs font-bold uppercase tracking-widest text-gold">Email</label><input id="register-email" required type="email" maxLength={160} autoComplete="email" value={registerEmail} onFocus={() => setEmailTouched(true)} onChange={(event) => setRegisterEmail(event.target.value)} aria-invalid={emailTouched && !registerEmailValid} className={`login-input w-full rounded-[4px] border bg-carbon px-4 py-3 text-cream focus:outline-none ${!emailTouched ? "border-cream/20" : registerEmailValid ? "register-valid border-emerald-500" : "register-invalid border-[#C1292E]"}`} /></div>
+            <div><label htmlFor="register-phone" className="mb-2 block text-xs font-bold uppercase tracking-widest text-gold">Teléfono</label><input id="register-phone" required type="tel" maxLength={30} autoComplete="tel" value={registerPhone} onFocus={() => setPhoneTouched(true)} onChange={(event) => setRegisterPhone(event.target.value)} aria-invalid={phoneTouched && !registerPhoneValid} className={`login-input w-full rounded-[4px] border bg-carbon px-4 py-3 text-cream focus:outline-none ${!phoneTouched ? "border-cream/20" : registerPhoneValid ? "register-valid border-emerald-500" : "register-invalid border-[#C1292E]"}`} /></div>
+            <div><label htmlFor="register-password" className="mb-2 block text-xs font-bold uppercase tracking-widest text-gold">Contraseña</label><div className="relative"><input id="register-password" required type={showPassword ? "text" : "password"} minLength={8} autoComplete="new-password" value={registerPassword} onFocus={() => setPasswordTouched(true)} onChange={(event) => setRegisterPassword(event.target.value)} aria-invalid={passwordTouched && !registerPasswordValid} className={`login-input w-full rounded-[4px] border bg-carbon px-4 py-3 pr-12 text-cream focus:outline-none ${!passwordTouched ? "border-cream/20" : registerPasswordValid ? "register-valid border-emerald-500" : "register-invalid border-[#C1292E]"}`} /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"} aria-pressed={showPassword} className="absolute inset-y-0 right-2 flex w-10 items-center justify-center text-gold hover:text-cream"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />{showPassword && <path d="M3 21 21 3" />}</svg></button></div><ul className="mt-3 space-y-1.5" aria-label="Requisitos de contraseña">{passwordRules.map((rule) => <li key={rule.label} className={`flex items-center gap-2 text-xs ${rule.valid ? "text-emerald-300" : "text-cream/55"}`}><span aria-hidden="true" className={`inline-flex h-4 w-4 items-center justify-center rounded-full border ${rule.valid ? "border-emerald-400" : "border-cream/40"}`}>{rule.valid ? "✓" : ""}</span>{rule.label}</li>)}</ul></div>
+            <label className="flex items-start gap-3 pt-1 text-sm leading-relaxed text-cream/75"><input required type="checkbox" checked={privacyAccepted} onChange={(event) => setPrivacyAccepted(event.target.checked)} className="mt-1 accent-gold" /><span>Acepto la política de privacidad y el tratamiento de mis datos.</span></label>
+            {loginError && <p role="alert" className="rounded-[4px] border-l-2 border-[#C1292E] bg-[#C1292E]/10 px-3 py-2 text-sm text-cream">{loginError}</p>}
+            <button type="submit" disabled={loginLoading || !registerName.trim() || !registerEmailValid || !registerPhoneValid || !registerPasswordValid || !privacyAccepted} className={`${primary} flex w-full items-center justify-center gap-3 disabled:cursor-not-allowed disabled:opacity-60`}>{loginLoading ? <><span className="login-spinner h-5 w-5 rounded-full border-2 border-carbon/30 border-t-carbon" aria-hidden="true" />Creando cuenta...</> : "Registrarme"}</button>
+          </form>}
+          <p className="mt-6 border-t border-gold/20 pt-5 text-center text-sm text-cream/65">{authMode === "login" ? "¿Aún no tienes cuenta?" : "¿Ya tienes cuenta?"} <button type="button" disabled={loginLoading} onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setLoginError(""); setShowPassword(false); }} className="ml-1 font-bold text-gold hover:text-cream disabled:opacity-50">{authMode === "login" ? "Crear Cuenta" : "Iniciar Sesión"}</button></p>
+          </div>
         </div>
       </section>
     </div>}

@@ -32,7 +32,7 @@ describe("reservas transaccionales", () => {
     professionalId = (await pool.query<{ id: number }>("INSERT INTO usuarios (sucursal_id, nombre, email, rol) VALUES ($1, 'Profesional', $2, 'profesional') RETURNING id", [branchId, `prof-${email}`])).rows[0]!.id;
     await pool.query("INSERT INTO perfiles_profesional (usuario_id, sucursal_id, porcentaje_comision) VALUES ($1, $2, 45)", [professionalId, branchId]);
     await pool.query("INSERT INTO horarios_profesional (profesional_id, dia_semana, hora_inicio, hora_fin) VALUES ($1, 2, '09:00', '18:00')", [professionalId]);
-    const registered = await request(app).post("/api/auth/register").send({ nombre: "Cliente Reserva", email, password: "ClaveSegura123" });
+    const registered = await request(app).post("/api/auth/register").send({ nombre: "Cliente Reserva", email, password: "ClaveSegura123", consentimiento_datos: true });
     expect(registered.status).toBe(201);
     clientId = registered.body.user.id;
     const login = await request(app).post("/api/auth/login").send({ email, password: "ClaveSegura123" });

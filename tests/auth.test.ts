@@ -6,6 +6,7 @@ import { pool } from "../src/config/db.js";
 
 const email = `test-${randomBytes(8).toString("hex")}@example.test`;
 const password = "PruebaSegura123";
+const phone = `555${randomBytes(5).readUIntBE(0, 5)}`;
 let userId: number;
 let token: string;
 
@@ -17,11 +18,35 @@ describe("autenticación", () => {
   });
 
   it("registra un cliente sin revelar la contraseña", async () => {
-    const response = await request(app).post("/api/auth/register").send({ nombre: "Cliente Prueba", email, password, rol: "cliente" });
+    const response = await request(app).post("/api/auth/register").send({ nombre: "Cliente Prueba", email, telefono: phone, password, consentimiento_datos: true });
     expect(response.status).toBe(201);
     expect(response.body.user.rol).toBe("cliente");
     expect(response.body.user.password_hash).toBeUndefined();
+    expect(typeof response.body.token).toBe("string");
     userId = response.body.user.id;
+    const stored = await pool.query<{ sucursal_id: number; telefono: string; password_hash: string }>("SELECT sucursal_id, telefono, password_hash FROM usuarios WHERE id = $1", [userId]);
+    expect(stored.rows[0]).toMatchObject({ sucursal_id: 1, telefono: phone });
+    expect(stored.rows[0]?.password_hash).toMatch(/^\$2/);
+    expect(stored.rows[0]?.password_hash).not.toBe(password);
+    const consent = await pool.query<{ consentimiento_datos: boolean }>("SELECT consentimiento_datos FROM perfiles_cliente WHERE usuario_id = $1", [userId]);
+    expect(consent.rows[0]?.consentimiento_datos).toBe(true);
+    const profile = await request(app).get("/api/auth/me").set("Authorization", `Bearer ${response.body.token}`);
+    expect(profile.status).toBe(200);
+    expect(profile.body.user.id).toBe(userId);
+  });
+
+  it("rechaza duplicados, contraseña corta y falta de consentimiento", async () => {
+    const candidate = { nombre: "Cliente Otro", email: `otro-${email}`, password, consentimiento_datos: true };
+    const duplicate = await request(app).post("/api/auth/register").send({ ...candidate, email });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error).toBe("Este correo ya está registrado");
+    const count = await pool.query<{ total: string }>("SELECT count(*)::text AS total FROM usuarios WHERE lower(email) = $1", [email]);
+    expect(Number(count.rows[0]?.total)).toBe(1);
+    expect((await request(app).post("/api/auth/register").send({ ...candidate, telefono: phone })).status).toBe(409);
+    expect((await request(app).post("/api/auth/register").send({ ...candidate, password: "corta" })).status).toBe(400);
+    expect((await request(app).post("/api/auth/register").send({ ...candidate, password: "clave1234" })).status).toBe(400);
+    expect((await request(app).post("/api/auth/register").send({ ...candidate, password: "ClaveSegura" })).status).toBe(400);
+    expect((await request(app).post("/api/auth/register").send({ ...candidate, consentimiento_datos: false })).status).toBe(400);
   });
 
   it("inicia sesión y entrega un token", async () => {

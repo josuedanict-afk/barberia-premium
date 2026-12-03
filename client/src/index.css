@@ -12,8 +12,14 @@
 body { margin: 0; min-width: 320px; }
 
 .login-input:focus { border-color: #C9A96E; box-shadow: 0 0 0 2px rgba(201, 169, 110, .2), 0 0 18px rgba(201, 169, 110, .18); }
+.login-input.register-valid:focus { border-color: #059669; box-shadow: 0 0 0 2px rgba(5, 150, 105, .2); }
+.login-input.register-invalid:focus { border-color: #C1292E; box-shadow: 0 0 0 2px rgba(193, 41, 46, .2); }
 
 @media (prefers-reduced-motion: no-preference) {
+  .auth-form-enter { animation: auth-form-enter 300ms ease-out both; }
+  @keyframes auth-form-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  .vip-toast { animation: vip-toast-enter 250ms ease-out both; }
+  @keyframes vip-toast-enter { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
   .login-backdrop { animation: login-backdrop-enter 350ms ease-out both; }
   .login-dialog { animation: login-dialog-enter 350ms cubic-bezier(.2, .8, .2, 1) both; }
   .login-spinner { animation: login-spin 800ms linear infinite; }
