@@ -10,6 +10,24 @@ const transitions: Record<string, string[]> = {
   en_atencion: ["cancelada"],
 };
 
+adminRouter.get("/stats/today", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await pool.query<{ total_citas_hoy: number; citas_pendientes: number; ingresos_estimados: string }>(
+      `SELECT COUNT(*)::int AS total_citas_hoy,
+              COUNT(*) FILTER (WHERE c.estado = 'pendiente')::int AS citas_pendientes,
+              COALESCE(SUM(c.precio_aplicado) FILTER (WHERE c.estado <> 'cancelada'), 0)::numeric(12,2) AS ingresos_estimados
+       FROM citas c
+       JOIN sucursales suc ON suc.id = c.sucursal_id
+       JOIN usuarios staff ON staff.sucursal_id = c.sucursal_id
+       WHERE staff.id = $1
+         AND (c.inicio_en AT TIME ZONE suc.zona_horaria)::date =
+             (NOW() AT TIME ZONE suc.zona_horaria)::date`,
+      [req.user!.id],
+    );
+    res.json(result.rows[0]);
+  } catch (error) { next(error); }
+});
+
 adminRouter.get("/appointments/today", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const result = await pool.query(
@@ -45,12 +63,18 @@ adminRouter.post("/appointments/:id/pay", requireAuth, requireRole(["admin", "re
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    const actorBranch = await client.query<{ sucursal_id: number }>("SELECT sucursal_id FROM usuarios WHERE id = $1", [req.user!.id]);
+    if (!actorBranch.rows[0]?.sucursal_id) { await client.query("ROLLBACK"); res.status(403).json({ error: "Sucursal requerida" }); return; }
+    await client.query("SELECT id FROM sucursales WHERE id = $1 FOR UPDATE", [actorBranch.rows[0].sucursal_id]);
     const current = await client.query<{ sucursal_id: number; estado: string; precio_aplicado: string; comision_pct_aplicado: string }>(`SELECT c.sucursal_id, c.estado, c.precio_aplicado, c.comision_pct_aplicado
       FROM citas c JOIN usuarios staff ON staff.sucursal_id = c.sucursal_id
       WHERE c.id = $1 AND staff.id = $2 FOR UPDATE OF c`, [id, req.user!.id]);
     const appointment = current.rows[0];
     if (!appointment) { await client.query("ROLLBACK"); res.status(404).json({ error: "Cita no encontrada" }); return; }
     if (appointment.estado !== "en_atencion") { await client.query("ROLLBACK"); res.status(400).json({ error: "La cita debe estar en atención para cobrar" }); return; }
+    const closed = await client.query(`SELECT 1 FROM cierres_caja cc JOIN sucursales s ON s.id = cc.sucursal_id
+      WHERE cc.sucursal_id = $1 AND cc.fecha_local = (NOW() AT TIME ZONE s.zona_horaria)::date`, [appointment.sucursal_id]);
+    if (closed.rowCount) { await client.query("ROLLBACK"); res.status(409).json({ error: "La caja de hoy ya está cerrada" }); return; }
     const payment = await client.query<{ id: number; monto: string; propina: string; comision: string }>(`INSERT INTO pagos (cita_id, sucursal_id, monto, propina, metodo, tipo)
       VALUES ($1, $2, $3::numeric, $4::numeric, $5, 'servicio')
       RETURNING id, monto, propina, (monto * $6::numeric / 100)::numeric(12,2) AS comision`,

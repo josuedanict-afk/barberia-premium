@@ -8,6 +8,7 @@ import { catalogRouter } from "./routes/catalog.js";
 import { adminRouter } from "./routes/admin.js";
 import { publicQueueRouter } from "./routes/publicQueue.js";
 import { meRouter } from "./routes/me.js";
+import { operationsRouter } from "./routes/operations.js";
 
 const app = express();
 app.use(express.json());
@@ -15,6 +16,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/availability", availabilityRouter);
 app.use("/api/appointments", appointmentsRouter);
 app.use("/api/admin", adminRouter);
+app.use("/api/admin", operationsRouter);
 app.use("/api/public/queue", publicQueueRouter);
 app.use("/api/me", meRouter);
 app.use("/api", catalogRouter);

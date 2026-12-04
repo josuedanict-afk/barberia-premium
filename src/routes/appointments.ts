@@ -13,9 +13,41 @@ type Professional = { porcentaje_comision: string; activo: boolean };
 type LocalTime = { day: number; minute: number; date: string };
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const phonePattern = /^\+?[0-9 ()-]{7,30}$/;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+appointmentsRouter.get("/manage/:token", async (req: Request, res: Response, next: NextFunction) => {
+  const token = req.params.token;
+  if (typeof token !== "string" || !uuidPattern.test(token)) { res.status(400).json({ error: "Enlace inválido" }); return; }
+  try {
+    const result = await pool.query(`SELECT c.inicio_en, c.estado, s.nombre AS servicio, p.nombre AS profesional, b.zona_horaria
+      FROM citas c JOIN servicios s ON s.id = c.servicio_id JOIN usuarios p ON p.id = c.profesional_id
+      JOIN sucursales b ON b.id = c.sucursal_id WHERE c.token_gestion = $1`, [token]);
+    if (!result.rows[0]) { res.status(404).json({ error: "Cita no encontrada" }); return; }
+    res.json({ appointment: result.rows[0] });
+  } catch (error) { next(error); }
+});
+
+appointmentsRouter.patch("/manage/:token/cancel", async (req: Request, res: Response, next: NextFunction) => {
+  const token = req.params.token;
+  if (typeof token !== "string" || !uuidPattern.test(token)) { res.status(400).json({ error: "Enlace inválido" }); return; }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query<{ id: number; cliente_id: number | null; estado: string }>("SELECT id, cliente_id, estado FROM citas WHERE token_gestion = $1 FOR UPDATE", [token]);
+    const current = result.rows[0];
+    if (!current) { await client.query("ROLLBACK"); res.status(404).json({ error: "Cita no encontrada" }); return; }
+    if (!["pendiente", "confirmada"].includes(current.estado)) { await client.query("ROLLBACK"); res.status(400).json({ error: "Esta cita ya no puede cancelarse" }); return; }
+    const updated = await client.query(`UPDATE citas SET estado = 'cancelada' WHERE id = $1 AND inicio_en > NOW() + INTERVAL '2 hours' RETURNING id, estado`, [current.id]);
+    if (!updated.rowCount) { await client.query("ROLLBACK"); res.status(400).json({ error: "La cancelación requiere más de 2 horas de anticipación" }); return; }
+    await client.query(`INSERT INTO auditoria_citas (cita_id, actor_usuario_id, estado_anterior, estado_nuevo, motivo)
+      VALUES ($1, $2, $3, 'cancelada', 'Cancelación mediante enlace de gestión')`, [current.id, current.cliente_id, current.estado]);
+    await client.query("COMMIT");
+    res.json({ appointment: updated.rows[0] });
+  } catch (error) { await client.query("ROLLBACK"); next(error); } finally { client.release(); }
+});
 
 appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, next: NextFunction) => {
-  const { service_id, professional_id, start_time, client_name, client_phone, client_email } = req.body ?? {};
+  const { service_id, professional_id, start_time, client_name, client_phone, client_email, consentimiento_recordatorio } = req.body ?? {};
   if (!Number.isSafeInteger(service_id) || service_id < 1 || (professional_id !== null && professional_id !== undefined && (!Number.isSafeInteger(professional_id) || professional_id < 1)) || typeof start_time !== "string" || !isoPattern.test(start_time) || Number.isNaN(Date.parse(start_time))) {
     res.status(400).json({ error: "Datos de cita inválidos" }); return;
   }
@@ -23,7 +55,7 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
   const name = typeof client_name === "string" ? client_name.trim() : req.user?.nombre;
   const phone = typeof client_phone === "string" ? client_phone.trim() : null;
   const email = typeof client_email === "string" && client_email.trim() ? client_email.trim().toLowerCase() : null;
-  if ((req.user && req.user.rol !== "cliente") || !name || name.length > 120 || (guest && (!phone || !phonePattern.test(phone))) || (phone && !phonePattern.test(phone)) || (email && (email.length > 160 || !emailPattern.test(email))) || (client_email !== undefined && client_email !== null && typeof client_email !== "string")) {
+  if ((req.user && req.user.rol !== "cliente") || !name || name.length > 120 || (guest && (!phone || !phonePattern.test(phone))) || (phone && !phonePattern.test(phone)) || (email && (email.length > 160 || !emailPattern.test(email))) || (client_email !== undefined && client_email !== null && typeof client_email !== "string") || (consentimiento_recordatorio !== undefined && typeof consentimiento_recordatorio !== "boolean")) {
     res.status(req.user && req.user.rol !== "cliente" ? 403 : 400).json({ error: "Datos del cliente inválidos" }); return;
   }
   const start = new Date(start_time);
@@ -37,6 +69,8 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
     const serviceResult = await client.query<Service>("SELECT s.sucursal_id, s.duracion_min, s.buffer_min, s.precio_base, b.zona_horaria FROM servicios s JOIN sucursales b ON b.id = s.sucursal_id WHERE s.id = $1 AND s.activo AND b.activa", [service_id]);
     const service = serviceResult.rows[0];
     if (!service) { await client.query("ROLLBACK"); begun = false; res.status(404).json({ error: "Servicio no encontrado" }); return; }
+    // El bloqueo de sucursal coordina reservas con nuevos cierres de agenda.
+    await client.query("SELECT id FROM sucursales WHERE id = $1 FOR UPDATE", [service.sucursal_id]);
     const duration = service.duracion_min + service.buffer_min;
     const end = new Date(start.getTime() + duration * 60_000);
     const local = await client.query<LocalTime>(`SELECT EXTRACT(DOW FROM ($1::timestamptz AT TIME ZONE $2))::int AS day,
@@ -66,6 +100,12 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
         FOR UPDATE OF c`, [candidate.usuario_id, start.toISOString(), end.toISOString()]);
       if (process.env.NODE_ENV !== "production") console.log("Diagnóstico de solapamiento", { profesional_id: candidate.usuario_id, inicio_en: start.toISOString(), fin_con_buffer_en: end.toISOString(), citas_conflictivas: conflicts.rows.map((row) => row.id) });
       if (conflicts.rows.length > 0) continue;
+      const blocked = await client.query<{ id: string }>(`SELECT id FROM bloqueos_agenda
+        WHERE sucursal_id = $1 AND retirado_en IS NULL
+          AND (profesional_id IS NULL OR profesional_id = $2)
+          AND inicio_en < $4::timestamptz AND fin_en > $3::timestamptz
+        LIMIT 1`, [service.sucursal_id, candidate.usuario_id, start.toISOString(), end.toISOString()]);
+      if (blocked.rows.length > 0) continue;
       chosenId = candidate.usuario_id;
       commission = locked.rows[0].porcentaje_comision;
       break;
@@ -95,10 +135,10 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
       if (!user.rows[0]) { await client.query("ROLLBACK"); begun = false; res.status(401).json({ error: "Usuario no disponible" }); return; }
       bookingPhone ??= user.rows[0].telefono;
     }
-    const inserted = await client.query(`INSERT INTO citas (sucursal_id, cliente_id, cliente_nombre, cliente_telefono, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado, token_gestion)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pendiente', $9, $10, $11, $12)
+    const inserted = await client.query(`INSERT INTO citas (sucursal_id, cliente_id, cliente_nombre, cliente_telefono, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado, token_gestion, consentimiento_recordatorio)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pendiente', $9, $10, $11, $12, $13)
       RETURNING id, sucursal_id, cliente_id, cliente_nombre, cliente_telefono, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado, token_gestion`,
-      [service.sucursal_id, clientId, name, bookingPhone, chosenId, service_id, start.toISOString(), end.toISOString(), service.precio_base, service.duracion_min, commission, randomUUID()]);
+      [service.sucursal_id, clientId, name, bookingPhone, chosenId, service_id, start.toISOString(), end.toISOString(), service.precio_base, service.duracion_min, commission, randomUUID(), consentimiento_recordatorio === true]);
     await client.query("COMMIT"); begun = false;
     res.status(201).json({ appointment: inserted.rows[0] });
   } catch (error) {

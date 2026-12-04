@@ -192,3 +192,21 @@
 - El correo duplicado devuelve HTTP 409 con «Este correo ya está registrado». El frontend muestra el texto exacto de `error` enviado por la API y distingue una respuesta 201 sin token de un error del servidor.
 - Se reparó únicamente el registro existente afectado: sucursal 1 y perfil de cliente. `consentimiento_datos` quedó en `false` porque la versión anterior no registró esa aceptación; no se modificó la contraseña.
 - `npm run build` en raíz y `client/`: correctos. `tests/auth.test.ts`: 5 pruebas correctas. Prueba HTTP local: alta temporal con token, usuario y perfil; segundo intento 409 con mensaje correcto. Se eliminó la cuenta temporal.
+## Ticket 21: Dashboard premium de administración
+
+- `GET /api/admin/stats/today` exige JWT de staff y calcula `total_citas_hoy`, `citas_pendientes` e `ingresos_estimados` por sucursal y zona horaria. La suma utiliza `precio_aplicado` y excluye citas canceladas.
+- `/admin` muestra tres tarjetas de resumen, agenda con búsqueda inmediata por nombre, filas con entrada escalonada y vista de tarjetas en móvil. El modal de cobro usa selección rápida de Efectivo, Pago Móvil (`transferencia`) y Tarjeta; mantiene el contrato del endpoint existente. Check-in, confirmación, cobro y errores muestran toasts de cuatro segundos.
+- Las animaciones nuevas de tarjetas, filas, modal y toasts solo se activan cuando el usuario no solicita movimiento reducido.
+- `npm run build` en raíz y `client/`: correctos. `npm test -- tests/adminStats.test.ts`: 2 pruebas aprobadas, incluidas autorización, métricas por día y cobro con Pago Móvil. La búsqueda y el modal compilaron y se revisaron en código; no se realizó prueba de clic en navegador.
+- Siguiente paso sugerido: comprobar en navegador móvil y escritorio la búsqueda y el cobro con una cuenta de staff y una cita real.
+
+## Ticket 25: bloqueos, recordatorios y caja diaria
+
+- La migración `013_operacion_diaria.sql` crea bloqueos de agenda, entregas únicas de recordatorios y cierres de caja; añade consentimiento de recordatorio a la cita. Se aplicó correctamente en PostgreSQL local.
+- La disponibilidad pública y la reserva transaccional excluyen bloqueos de sucursal o profesional. La creación de bloqueos rechaza cruces con citas activas y comparte el bloqueo de sucursal con la reserva para evitar carreras.
+- El panel permite crear, consultar y retirar bloqueos. Recepción y administración ven el resumen de pagos por método; solo administración puede cerrar la caja. El total cobrado y el efectivo esperado incluyen propinas. Un cierre confirmado es único e inmutable desde la API, y el cobro posterior del mismo día se rechaza.
+- `npm run reminders:run` es un job separado para ejecutar cada 15 minutos. Prepara entregas a las 24 horas previas solo para citas con consentimiento; omite citas canceladas, completadas o no asistidas. Email usa Resend y WhatsApp usa plantilla de Meta cuando se configuran credenciales. No se envía nada si falta configuración. Los nombres de variables están en `.env.example`.
+- Los recordatorios enlazan a `/manage/:token`, donde el cliente, incluso invitado, puede ver servicio, profesional, hora y estado, y cancelar según la regla de dos horas. La API no revela nombre, teléfono ni email en esa consulta.
+- `npm run build` en raíz y `client/`: correctos. `npm test`: 20 pruebas aprobadas, incluidas bloqueo, autorización, aislamiento entre sucursales, cierre único, envío único simulado y gestión por token.
+- No se probó la interfaz con clics en navegador ni se enviaron mensajes reales. WhatsApp requiere plantilla aprobada y número habilitado antes de activarlo. La entrega con estado `enviando` tras una caída debe conciliarse manualmente para evitar duplicados.
+- Siguiente paso sugerido: probar el panel en móvil con una cuenta de staff y configurar el proveedor de email en un entorno de prueba antes del despliegue.

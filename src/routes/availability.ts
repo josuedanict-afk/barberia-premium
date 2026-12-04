@@ -46,6 +46,13 @@ availabilityRouter.get("/", async (req: Request, res: Response, next: NextFuncti
         AND c.inicio_en < (($1::date + 1)::timestamp AT TIME ZONE $2)
         AND GREATEST(c.fin_en, c.inicio_en + make_interval(mins => c.duracion_aplicada_min + s.buffer_min)) > (($1::date)::timestamp AT TIME ZONE $2)
         AND ($4::int IS NULL OR c.profesional_id = $4)`, [date, service.zona_horaria, service.sucursal_id, professional_id === undefined ? null : Number(professional_id)]);
+    const blocks = await pool.query<{ profesional_id: number | null; start_min: number; end_min: number }>(`SELECT profesional_id,
+      EXTRACT(EPOCH FROM ((inicio_en AT TIME ZONE $2) - ($1::date)::timestamp)) / 60 AS start_min,
+      EXTRACT(EPOCH FROM ((fin_en AT TIME ZONE $2) - ($1::date)::timestamp)) / 60 AS end_min
+      FROM bloqueos_agenda WHERE sucursal_id = $3 AND retirado_en IS NULL
+        AND inicio_en < (($1::date + 1)::timestamp AT TIME ZONE $2)
+        AND fin_en > (($1::date)::timestamp AT TIME ZONE $2)
+        AND (profesional_id IS NULL OR $4::int IS NULL OR profesional_id = $4)`, [date, service.zona_horaria, service.sucursal_id, professional_id === undefined ? null : Number(professional_id)]);
     const duration = service.duracion_min + service.buffer_min;
     const slots = new Set<number>();
     for (const schedule of schedules.rows) {
@@ -53,7 +60,8 @@ availabilityRouter.get("/", async (req: Request, res: Response, next: NextFuncti
       const end = Number(schedule.end_min);
       for (let minute = start; minute + duration <= end; minute += duration) {
         const conflict = occupied.rows.some((booking) => booking.profesional_id === schedule.profesional_id && minute < Number(booking.end_min) && minute + duration > Number(booking.start_min));
-        if (!conflict) slots.add(minute);
+        const blocked = blocks.rows.some((block) => (block.profesional_id === null || block.profesional_id === schedule.profesional_id) && minute < Number(block.end_min) && minute + duration > Number(block.start_min));
+        if (!conflict && !blocked) slots.add(minute);
       }
     }
     res.json([...slots].sort((a, b) => a - b).map(timeLabel));

@@ -16,6 +16,12 @@ body { margin: 0; min-width: 320px; }
 .login-input.register-invalid:focus { border-color: #C1292E; box-shadow: 0 0 0 2px rgba(193, 41, 46, .2); }
 
 @media (prefers-reduced-motion: no-preference) {
+  .admin-stat { animation: admin-enter 350ms ease-out both; }
+  .admin-row { animation: admin-enter 300ms ease-out both; }
+  .admin-toast { animation: vip-toast-enter 250ms ease-out both; }
+  .admin-modal-backdrop { animation: login-backdrop-enter 300ms ease-out both; }
+  .admin-modal-dialog { animation: login-dialog-enter 300ms cubic-bezier(.2, .8, .2, 1) both; }
+  @keyframes admin-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
   .auth-form-enter { animation: auth-form-enter 300ms ease-out both; }
   @keyframes auth-form-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
   .vip-toast { animation: vip-toast-enter 250ms ease-out both; }
