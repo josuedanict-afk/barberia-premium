@@ -32,12 +32,6 @@ body { margin: 0; min-width: 320px; }
   @keyframes login-backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
   @keyframes login-dialog-enter { from { opacity: 0; transform: scale(.95); } to { opacity: 1; transform: scale(1); } }
   @keyframes login-spin { to { transform: rotate(360deg); } }
-  .booking-step-enter { animation: booking-step-enter 300ms ease-out both; }
-  .booking-step-leave { opacity: 0; transform: translateY(-8px); transition: opacity 180ms ease-in, transform 180ms ease-in; }
-  @keyframes booking-step-enter {
-    from { opacity: 0; transform: translateY(12px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
   .tv-queue-pulse { animation: tv-queue-pulse 800ms ease-out; }
   @keyframes tv-queue-pulse {
     0% { opacity: 0.65; transform: scale(0.99); }
@@ -50,19 +44,41 @@ body { margin: 0; min-width: 320px; }
   .landing-motion, .landing-motion a, .landing-motion button { cursor: none; }
   .experience-card { transition: transform 450ms cubic-bezier(.34, 1.56, .64, 1); }
   .experience-card:hover { transform: translateY(-5px) scale(1.015); }
-  .gallery-image { transition: transform 400ms ease; }
-  .gallery-card:hover .gallery-image { transform: scale(1.05); }
-  .gallery-overlay, .gallery-caption { transition: opacity 400ms ease; }
-  .gallery-card:hover .gallery-overlay, .gallery-card:hover .gallery-caption { opacity: 1; }
 }
 
-@media (prefers-reduced-motion: reduce) and (hover: hover) {
-  .gallery-card:hover .gallery-overlay, .gallery-card:hover .gallery-caption { opacity: 1; }
+.service-card:focus-within {
+  outline: 2px solid #C9A96E;
+  outline-offset: 3px;
 }
 
-@media (hover: none) {
-  .gallery-overlay { opacity: .7; }
-  .gallery-caption { opacity: 1; }
+.landing-motion [data-nav-section] { scroll-margin-top: 5.5rem; }
+@media (min-width: 1024px) {
+  .landing-motion [data-nav-section] { scroll-margin-top: 3.5rem; }
+}
+
+/* En pantallas táctiles el contenido permanece a la vista. */
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .service-card:hover, .team-card:hover { border-color: #C9A96E; }
+  .service-card:has(.service-description) .service-detail > * { grid-area: 1 / 1; align-self: end; }
+  .service-description { opacity: 0; pointer-events: none; }
+  .service-card:hover .service-description { opacity: 1; }
+  .service-card:has(.service-description):hover .service-actions { opacity: 0; }
+  .service-card:focus-within .service-detail > * { grid-area: auto; opacity: 1; }
+  .photo-shade, .specialty-chip, .team-bio, .gallery-caption { opacity: 0; }
+  :is(.team-card, .gallery-card):is(:hover, :focus-visible) :is(.photo-shade, .specialty-chip, .team-bio, .gallery-caption) { opacity: 1; }
+}
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .service-card, .team-card, .team-image, .gallery-image { transition: transform 300ms ease; }
+  :is(.service-card, .team-card):hover { transform: translateY(-8px); }
+  .service-actions, .photo-shade, .team-bio { transition: opacity 300ms ease; }
+  .service-description, .specialty-chip, .gallery-caption {
+    transform: translateY(10px);
+    transition: transform 300ms ease, opacity 300ms ease;
+  }
+  .service-card:is(:hover, :focus-within) .service-description,
+  :is(.team-card, .gallery-card):is(:hover, :focus-visible) :is(.specialty-chip, .gallery-caption) { transform: translateY(0); }
+  :is(.team-card, .gallery-card):is(:hover, :focus-visible) :is(.team-image, .gallery-image) { transform: scale(1.05); }
 }
 
 .map-frame { filter: grayscale(1) invert(.9) contrast(.9); }

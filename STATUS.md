@@ -210,3 +210,24 @@
 - `npm run build` en raíz y `client/`: correctos. `npm test`: 20 pruebas aprobadas, incluidas bloqueo, autorización, aislamiento entre sucursales, cierre único, envío único simulado y gestión por token.
 - No se probó la interfaz con clics en navegador ni se enviaron mensajes reales. WhatsApp requiere plantilla aprobada y número habilitado antes de activarlo. La entrega con estado `enviando` tras una caída debe conciliarse manualmente para evitar duplicados.
 - Siguiente paso sugerido: probar el panel en móvil con una cuenta de staff y configurar el proveedor de email en un entorno de prueba antes del despliegue.
+
+## Ticket 26: rediseño de la reserva pública y catálogo de muestra
+
+- Se aplicó `014_perfil_publico_profesional.sql` y se ejecutó `npm run seed` en PostgreSQL local. El seed mantiene seis servicios entre $10.00 y $25.00 y cuatro profesionales con retratos de Unsplash, biografías, especialidades y horarios. La base local conserva además el servicio anterior «Afeitado». La actualización del catálogo no modifica las citas existentes.
+- Booking presenta tarjetas de servicio con precio y duración, profesionales de la sucursal con retratos en blanco y negro y la opción «Cualquiera disponible». El calendario mensual empieza en lunes y bloquea fechas pasadas según Caracas. Los huecos del servidor se muestran en AM/PM, agrupados a partir del mediodía. Las transiciones de GSAP, el zoom y la barra de progreso respetan la preferencia de movimiento reducido.
+- Compilaciones de raíz y de `client/` correctas. Pasaron las cinco pruebas de disponibilidad y creación de citas, incluida la reserva de invitado y la concurrencia sobre el mismo hueco. Se comprobaron por código medianoche, mediodía, febrero bisiesto, cambio de mes y año y cambio de día en Caracas.
+- Recorrido en Brave a 390 px con el navegador en zona Asia/Tokyo: selección de Corte Clásico, Andrés Rodríguez, cambio de mes y selección de las 12:20 PM del 5 de enero de 2027. El resumen mantuvo la hora de Caracas, no hubo desbordamiento horizontal y al volver se conservó el día seleccionado. El POST se verificó con las pruebas de integración.
+
+## Ticket 30: servicios, equipo, galería y scroll de la landing
+
+- Se aplicó `015_descripcion_servicios.sql` y se ejecutó el seed. `GET /api/services` devolvió los siete servicios con descripción, incluido «Afeitado», que ya existía en la base local.
+- Las tarjetas de servicio revelan la descripción al pasar el puntero y permiten reservar desde toda la tarjeta. Los retratos del equipo muestran las especialidades del catálogo en etiquetas doradas. En pantallas táctiles se ven los textos y el precio sin depender del hover.
+- «Nuestro trabajo» presenta seis fotografías editoriales en una cuadrícula de una, dos o tres columnas. ScrollTrigger anima las tarjetas al entrar en pantalla. El botón «Volver arriba» comparte la instancia de Lenis y usa desplazamiento inmediato con movimiento reducido.
+- Compilaciones de raíz y de `client/` correctas. En Brave a 1280 px se comprobaron las tres columnas, los hovers de servicios, equipo y galería y el regreso a cero con Lenis. A 390 px se comprobó una columna sin desbordamiento horizontal, textos visibles en modo táctil, botón oculto a 399 px y visible a 400 px, y regreso inmediato con movimiento reducido.
+
+## Ticket 31: navegación y refinamiento editorial de la landing
+
+- Los cuatro enlaces cambian a dorado y despliegan un subrayado de 2 px desde el centro. La sección activa conserva el subrayado y se identifica mediante `aria-current`. En móvil los enlaces tienen una segunda fila. El botón Reservar responde al puntero con un cambio de opacidad.
+- Los títulos en Bebas Neue tienen espaciado adaptable y bajadas en Lato. En La Experiencia, el texto y la fotografía se revelan al entrar en pantalla. Los retratos del equipo muestran biografía y especialidades con puntero o foco, y directamente en pantallas táctiles. La galería conserva su cuadrícula y utiliza fotografías 4:5 con pies en Lato de peso 300.
+- Se ajustó la respuesta de la rueda en Lenis, manteniendo el desplazamiento táctil nativo y un solo ciclo de animación con GSAP. El botón Volver arriba usa la instancia existente desde los 400 px. Con movimiento reducido el contenido se muestra directamente y el retorno es inmediato.
+- `npm run build` en `client/` correcto. Se revisaron las clases Tailwind compiladas. En Brave a 1280 px se comprobaron el hover, el subrayado persistente, la posición del ancla bajo el navbar, el revelado de Experiencia, la biografía y la proporción 4:5. A 320 px se verificaron los enlaces sin desbordamiento horizontal, la lectura táctil de la biografía y el retorno inmediato con movimiento reducido.
