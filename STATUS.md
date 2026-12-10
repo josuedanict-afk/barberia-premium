@@ -291,3 +291,30 @@
 - El login de staff emitía un JWT con vigencia de una hora. La migración `018_sesiones_staff.sql` añade sesiones persistentes con credenciales aleatorias y huellas almacenadas en PostgreSQL. Las nuevas sesiones de staff permanecen activas hasta el cierre explícito. La API sigue comprobando el rol y que la cuenta esté activa.
 - «Ver sitio público» conserva la sesión y la landing muestra un enlace al panel. «Cerrar sesión» revoca la credencial en el servidor y elimina el token del navegador. Los JWT emitidos antes del cambio conservan su vencimiento original.
 - Migración aplicada. Ambos builds correctos y 28 pruebas aprobadas. En Brave se recorrió `/admin` → sitio público → `/admin` con una sesión de prueba fechada dos días antes. Después de cerrar sesión, se comprobó que su credencial devolvía `401`.
+
+## Ticket 42 · Confirmación obligatoria y horarios ocupados
+
+- Se aplicó `019_confirmacion_citas.sql` en PostgreSQL local. El backend revisa cada 10 segundos qué citas necesitan el recordatorio de 30 minutos. Las reservas hechas dentro de esa ventana lo generan al crearse. El mensaje simulado aparece en consola y pide responder «SI».
+- `POST /api/appointments/:id/confirm` valida el token de gestión y registra la confirmación dentro de los 10 minutos siguientes a la solicitud. La pantalla de gestión permite confirmar desde el enlace que se muestra al finalizar la reserva. Al vencer el plazo sin respuesta, el backend cancela la cita y registra el motivo en `auditoria_citas` en la misma operación.
+- El paso 4 muestra los horarios del turno con base en la disponibilidad del servidor. Los no disponibles tienen candado, texto de ayuda y estilos para ambos temas. El paso 5 indica cuándo confirmar y cuánto dura el plazo.
+- Builds de raíz y `client/` correctos. `npm test` aprobó 30 pruebas, incluidas la expiración con auditoría, la confirmación por enlace y la disponibilidad con horarios ocupados. Se comprobó que los estilos de ambos temas están en el CSS compilado. La interfaz queda pendiente de comprobación visual en navegador.
+
+## Ticket 43 · Inasistencias, plazo de cancelación y confirmación manual
+
+- Al arrancar y cada hora, el backend marca como `no_asistio` las citas pendientes o confirmadas cuya hora de inicio ya pasó. Guarda el motivo en `auditoria_citas` en la misma operación. La cancelación por falta de confirmación del Ticket 42 se aplica mientras la cita todavía es futura.
+- El portal, el panel y el enlace de gestión aceptan cancelaciones con al menos dos horas de anticipación. Por debajo del límite, la API devuelve HTTP 400 con el mensaje de contacto y el portal muestra el botón deshabilitado con la explicación.
+- La agenda muestra «Confirmar manualmente» para administradores. El código se configura como `ADMIN_SECRET_CODE` en el `.env` del servidor. El endpoint exige una sesión de administrador de la misma sucursal y registra quién confirmó la cita. El modal usa los colores de ambos temas.
+- Builds de raíz y `client/` correctos. `npm test` aprobó 32 pruebas, con cobertura de la limpieza y su auditoría, el plazo de cancelación y el acceso a la confirmación manual. El modal y el botón del portal quedan pendientes de comprobación visual en navegador.
+
+## Ticket 44 · OTP maestro de desarrollo y PIN administrativo
+
+- El `.env` local configura `TEST_OTP_CODE` y el PIN numérico de `ADMIN_SECRET_CODE`. El OTP maestro permite reservar como invitado sin emitir ni consumir un OTP en PostgreSQL cuando el backend se ejecuta con `npm run dev` o `NODE_ENV=development`. La validación de disponibilidad sigue aplicándose.
+- El campo de verificación acepta seis dígitos. El aviso con el código de prueba se muestra en Vite durante el desarrollo y queda fuera de la compilación de producción. El modal de confirmación manual y su API aceptan un PIN de cuatro a seis dígitos con sesión de administrador de la misma sucursal.
+- Builds de raíz y `client/` correctos. `npm test` aprobó 33 pruebas. Se comprobó que la API acepta el OTP maestro en desarrollo, lo rechaza en producción y sigue rechazando una reserva duplicada. La comprobación de los formularios en navegador queda pendiente.
+
+## Ticket 46 · Métricas de Agenda y confirmación manual sin PIN
+
+- La Agenda abre en el día de la sucursal. La tabla y las tarjetas usan las mismas filas al filtrar por cliente o por fechas. «Por confirmar» cuenta las citas futuras en estado operativo pendiente o confirmada cuya confirmación del cliente sigue pendiente. El endpoint `/api/admin/stats/today` aplica ese mismo criterio al día de la sucursal.
+- Administración y recepción pueden confirmar desde el diálogo de Agenda con su sesión de la misma sucursal. La actualización registra la confirmación de la cita y la asistencia del cliente en una sola operación, con auditoría del actor.
+- Se verificó que `dotenv` carga el PIN local esperado. El mensaje anterior correspondía a una discrepancia con el valor recibido, que no se pudo recuperar. El PIN queda reservado para futuros usos del servidor, que deberán compararlo como texto con `process.env.ADMIN_SECRET_CODE`.
+- Builds de raíz y `client/` correctos. `npm test` aprobó 34 pruebas, con cobertura del recuento de Agenda, permisos, confirmación sin PIN y auditoría. Queda pendiente la comprobación visual del diálogo en navegador.

@@ -73,7 +73,7 @@ describe("citas privadas y cancelación del cliente", () => {
     const completed = await createAppointment(5, "completada");
     const late = await request(app).patch(`/api/me/appointments/${soon}/cancel`).set("Authorization", `Bearer ${token}`);
     expect(late.status).toBe(400);
-    expect(late.body.error).toMatch(/2 horas/);
+    expect(late.body.error).toBe("No puedes cancelar con menos de 2 horas de anticipación. Por favor, comunícate directamente con la barbería.");
     expect((await request(app).patch(`/api/me/appointments/${completed}/cancel`).set("Authorization", `Bearer ${token}`)).status).toBe(400);
     const state = await pool.query<{ estado: string }>("SELECT estado FROM citas WHERE id = $1", [soon]);
     expect(state.rows[0]?.estado).toBe("pendiente");

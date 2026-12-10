@@ -8,6 +8,7 @@ import ProfileAvatar from "../components/ProfileAvatar";
 import { ClientApiError, clientJson, type ClientAppointment, type ClientProfile, type ProfileChanges } from "../lib/clientPortal";
 import { useTheme } from "../lib/useTheme";
 import { useFocusRefresh } from "../lib/useFocusRefresh";
+import { cancellationDeadlineError, cancellationWindow } from "../lib/appointmentCancellation";
 
 const tabs = [
   ["appointments", "Mis citas", CalendarDays],
@@ -119,10 +120,15 @@ export default function ClientPortal() {
   }, [token, signedIn, appointmentRetry, repeat, cancelling, tab, focusRefresh]);
 
   useEffect(() => {
-    if (!signedIn) return;
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, [signedIn]);
+    if (!signedIn || tab !== "appointments" || repeat || !appointments?.length) return;
+    // El botón se deshabilita al cruzar su plazo aunque la vista siga abierta.
+    const nextDeadline = appointments.reduce((next, item) => {
+      const expires = Date.parse(item.inicio_en) - cancellationWindow + 1;
+      return expires > now ? Math.min(next, expires) : next;
+    }, now + 30_000);
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, nextDeadline - Date.now()));
+    return () => clearTimeout(timer);
+  }, [signedIn, tab, repeat, appointments, now]);
 
   async function save(changes: ProfileChanges, success: string) {
     if (savingProfile) return null;
@@ -147,7 +153,7 @@ export default function ClientPortal() {
     if (!canCancel(cancelTarget, Date.now())) {
       setCancelTarget(null);
       setNow(Date.now());
-      setToast({ kind: "error", message: "La cancelación requiere más de 2 horas de anticipación." });
+      setToast({ kind: "error", message: cancellationDeadlineError });
       return;
     }
     setCancelling(true);

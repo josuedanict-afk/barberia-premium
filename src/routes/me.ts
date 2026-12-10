@@ -1,5 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { pool } from "../config/db.js";
+import { cancellationDeadlineError } from "../lib/appointmentCancellation.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireRole } from "../middleware/rbac.js";
 import { phonePattern } from "../lib/otp.js";
@@ -114,8 +115,8 @@ meRouter.patch("/appointments/:id/cancel", requireAuth, async (req: Request, res
   let begun = false;
   try {
     await client.query("BEGIN"); begun = true;
-    const result = await client.query<{ id: number; estado: string; inicio_en: Date }>(
-      "SELECT id, estado, inicio_en FROM citas WHERE id = $1 AND cliente_id = $2 FOR UPDATE",
+    const result = await client.query<{ id: number; estado: string }>(
+      "SELECT id, estado FROM citas WHERE id = $1 AND cliente_id = $2 FOR UPDATE",
       [Number(idText), req.user.id],
     );
     const appointment = result.rows[0];
@@ -124,10 +125,10 @@ meRouter.patch("/appointments/:id/cancel", requireAuth, async (req: Request, res
       await client.query("ROLLBACK"); begun = false; res.status(400).json({ error: "Solo puedes cancelar citas pendientes o confirmadas" }); return;
     }
     const updated = await client.query<{ id: number; estado: string }>(`UPDATE citas SET estado = 'cancelada'
-      WHERE id = $1 AND inicio_en > NOW() + INTERVAL '2 hours'
+      WHERE id = $1 AND inicio_en >= clock_timestamp() + INTERVAL '2 hours'
       RETURNING id, estado`, [appointment.id]);
     if (!updated.rows[0]) {
-      await client.query("ROLLBACK"); begun = false; res.status(400).json({ error: "La cancelación requiere más de 2 horas de anticipación" }); return;
+      await client.query("ROLLBACK"); begun = false; res.status(400).json({ error: cancellationDeadlineError }); return;
     }
     await client.query(`INSERT INTO auditoria_citas (cita_id, actor_usuario_id, estado_anterior, estado_nuevo, motivo)
       VALUES ($1, $2, $3, 'cancelada', $4)`, [appointment.id, req.user.id, appointment.estado, "Cancelación solicitada por el cliente"]);

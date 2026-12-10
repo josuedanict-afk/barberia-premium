@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowUpRight, CalendarDays, CalendarOff, Check, Clock3, CreditCard, LogOut, Moon, Search, Scissors, Sun, UserRound, Wallet, X } from "lucide-react";
+import { ArrowUpRight, CalendarDays, CalendarOff, Check, Clock3, CreditCard, LogOut, Moon, Search, Scissors, Shield, Sun, UserRound, Wallet, X } from "lucide-react";
 import AdminBlocks from "./AdminBlocks";
 import AdminCaja from "./AdminCaja";
 import AdminProfile from "./AdminProfile";
 import AdminPayments from "../components/AdminPayments";
 import { useAdminReceipt } from "../components/AdminReceipt";
-import { branchDay, staffRoles, type StaffProfile } from "../lib/admin";
+import { adminJson, branchDay, staffRoles, type StaffProfile } from "../lib/admin";
 import { useTheme } from "../lib/useTheme";
 import { useFocusRefresh } from "../lib/useFocusRefresh";
 
@@ -19,10 +19,12 @@ type Appointment = {
   inicio_en: string;
   fin_en: string;
   estado: string;
+  estado_confirmacion: "pendiente" | "confirmada" | "expirada";
+  fecha_local: string;
+  por_confirmar: boolean;
   precio_aplicado: string;
   zona_horaria: string;
 };
-type Stats = { total_citas_hoy: number; citas_pendientes: number; ingresos_estimados: string };
 type Toast = { kind: "success" | "error"; message: string };
 type StaffSessionProfile = Omit<StaffProfile, "telefono" | "avatar_url"> & { telefono?: string | null; avatar_url?: string | null };
 // Los tokens de staff se validan en su propia ruta, con los tres roles del panel.
@@ -56,6 +58,10 @@ const nextAction: Record<string, { label: string; state: string }> = {
   confirmada: { label: "Check-in", state: "en_atencion" },
 };
 
+function awaitingConfirmation(item: Appointment, now: number) {
+  return item.por_confirmar && Date.parse(item.inicio_en) > now;
+}
+
 export default function AdminDashboard() {
   const { theme, toggleTheme } = useTheme();
   const reducedMotion = useReducedMotion();
@@ -74,14 +80,16 @@ export default function AdminDashboard() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [statsError, setStatsError] = useState("");
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [manualAppointment, setManualAppointment] = useState<Appointment | null>(null);
+  const [manualError, setManualError] = useState("");
+  const manualDialog = useRef<HTMLDialogElement>(null);
+  const [agendaNow, setAgendaNow] = useState(Date.now);
   const [paymentAppointment, setPaymentAppointment] = useState<Appointment | null>(null);
   const [tip, setTip] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState("efectivo");
@@ -92,6 +100,21 @@ export default function AdminDashboard() {
 
   useEffect(() => { sessionStorage.removeItem("staff_login_notice"); }, []);
   useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
+
+  useEffect(() => {
+    if (!validated || view !== "agenda") return;
+    setAgendaNow(Date.now());
+    const timer = setInterval(() => setAgendaNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [validated, view]);
+
+  useLayoutEffect(() => {
+    // El diálogo nativo mantiene el foco dentro de la solicitud de código.
+    if (!manualAppointment) return;
+    const dialog = manualDialog.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, [manualAppointment]);
 
   useEffect(() => {
     if (!token) return;
@@ -152,23 +175,9 @@ export default function AdminDashboard() {
     if (localStorage.getItem("staff_token") === token) showToast(kind, message);
   }
 
-  async function refreshStats(activeToken: string, signal?: AbortSignal) {
-    try {
-      const response = await fetch("/api/admin/stats/today", { headers: { Authorization: `Bearer ${activeToken}` }, signal, cache: "no-store" });
-      if (!response.ok) throw new Error("No se pudieron cargar las estadísticas.");
-      const data = await response.json() as Stats;
-      if (signal?.aborted) return;
-      setStats(data);
-      setStatsError("");
-    } catch (cause) {
-      if (!signal?.aborted) { setStatsError(cause instanceof Error ? cause.message : "Error de conexión."); setStats(null); }
-    }
-  }
-
   useEffect(() => {
     if (!token || !validated || view !== "agenda" || updatingAgenda) return;
     const controller = new AbortController();
-    void refreshStats(token, controller.signal);
     fetch("/api/admin/appointments/today", { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
         if (controller.signal.aborted) return;
@@ -179,7 +188,7 @@ export default function AdminDashboard() {
         }
         if (!response.ok) throw new Error("No se pudieron cargar las citas.");
         const data = await response.json() as { appointments: Appointment[] };
-        if (!controller.signal.aborted) { setAppointments(data.appointments); setError(""); }
+        if (!controller.signal.aborted) { setAppointments(data.appointments); setAgendaNow(Date.now()); setError(""); }
       })
       .catch((cause: unknown) => { if (!controller.signal.aborted) { const message = cause instanceof Error ? cause.message : "Error de conexión."; setError(message); showToast("error", message); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -194,12 +203,12 @@ export default function AdminDashboard() {
     setProfile(null);
     setAppointments([]);
     setLoading(true);
-    setStats(null);
-    setStatsError("");
     setSessionError("");
     setError("");
     setToast(null);
     setPaymentAppointment(null);
+    setManualAppointment(null);
+    setManualError("");
     setView("agenda");
   }
 
@@ -260,10 +269,33 @@ export default function AdminDashboard() {
         throw new Error(data.error ?? "No se pudo actualizar la cita.");
       }
       const data = await response.json() as { appointment: { id: number; estado: string } };
-      setAppointments((current) => current.map((appointment) => appointment.id === data.appointment.id ? { ...appointment, estado: data.appointment.estado } : appointment));
+      setAppointments(current => current.map(appointment => appointment.id === data.appointment.id ? {
+        ...appointment,
+        estado: data.appointment.estado,
+        por_confirmar: data.appointment.estado === "confirmada" && appointment.por_confirmar,
+      } : appointment));
       showToast("success", action.state === "en_atencion" ? "Check-in registrado." : "Cita confirmada.");
     } catch (cause) { const message = cause instanceof Error ? cause.message : "Error de conexión."; setError(message); showToast("error", message); }
     finally { setUpdatingId(null); }
+  }
+
+  async function confirmManually(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!manualAppointment || updatingId !== null) return;
+    setUpdatingId(manualAppointment.id);
+    setManualError("");
+    try {
+      const { appointment } = await adminJson<{ appointment: Pick<Appointment, "id" | "estado" | "estado_confirmacion"> }>(
+        token, `/api/appointments/${manualAppointment.id}/confirm`, { method: "POST" });
+      if (localStorage.getItem("staff_token") !== token) return;
+      setAppointments(current => current.map(item => item.id === appointment.id ? {
+        ...item, ...appointment, por_confirmar: false,
+      } : item));
+      setManualAppointment(null);
+      showToast("success", "Cita confirmada manualmente.");
+    } catch (cause) {
+      setManualError(cause instanceof Error ? cause.message : "No pudimos confirmar la cita.");
+    } finally { setUpdatingId(null); }
   }
 
   async function pay(event: FormEvent<HTMLFormElement>) {
@@ -290,13 +322,19 @@ export default function AdminDashboard() {
   }
 
   const normalizedSearch = search.trim().toLocaleLowerCase("es");
+  const rangeSelected = Boolean(dateFrom || dateTo);
+  const branchToday = appointments[0] && branchDay(appointments[0].zona_horaria, new Date(agendaNow));
   const filteredAppointments = appointments.filter(item => {
     if (!item.cliente_nombre.toLocaleLowerCase("es").includes(normalizedSearch)) return false;
-    if (!dateFrom && !dateTo) return true;
-    // La fecha del filtro sigue el día civil de la sucursal.
-    const day = branchDay(item.zona_horaria, new Date(item.inicio_en));
-    return (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo);
+    if (!rangeSelected) return item.fecha_local === branchToday;
+    return (!dateFrom || item.fecha_local >= dateFrom) && (!dateTo || item.fecha_local <= dateTo);
   });
+  // El resumen se calcula a partir de las mismas filas que están visibles en la agenda.
+  const pendingCount = filteredAppointments.filter(item => awaitingConfirmation(item, agendaNow)).length;
+  const estimatedCents = filteredAppointments.reduce((total, item) =>
+    item.estado === "cancelada" ? total : total + Math.round(Number(item.precio_aplicado) * 100), 0);
+  const summaryReady = !loading && (!error || appointments.length > 0);
+  const canManageConfirmation = profile?.rol === "admin" || profile?.rol === "recepcion";
 
   const ThemeIcon = theme === "dark" ? Sun : Moon;
   const themeLabel = theme === "dark" ? "Activar tema claro" : "Activar tema oscuro";
@@ -345,20 +383,19 @@ export default function AdminDashboard() {
         {/* La vista activa entra con opacidad y desplazamiento sin demorar la navegación. */}
         <motion.div key={view} initial={enter} animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : 0.22 }} className="min-w-0">
         {view === "agenda" && <>
-        <section aria-label="Resumen del día" className="mb-8 grid gap-3 sm:grid-cols-3">
-          {([["Citas hoy", stats?.total_citas_hoy, CalendarDays], ["Pendientes", stats?.citas_pendientes, Clock3],
-            ["Ingresos estimados", stats ? `USD ${stats.ingresos_estimados}` : undefined, Wallet]] as const).map(([label, value, Icon], index) =>
+        <section aria-label="Resumen de la agenda" className="mb-8 grid gap-3 sm:grid-cols-3">
+          {([[rangeSelected ? "Citas del periodo" : "Citas hoy", filteredAppointments.length, CalendarDays], ["Por confirmar", pendingCount, Clock3],
+            ["Ingresos estimados", `USD ${(estimatedCents / 100).toFixed(2)}`, Wallet]] as const).map(([label, value, Icon], index) =>
             <motion.div key={label} initial={enter} animate={{ opacity: 1, y: 0 }}
               transition={{ duration: reducedMotion ? 0 : 0.22, delay: reducedMotion ? 0 : index * 0.05 }} className="admin-surface px-5 py-4">
               <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-admin-muted"><Icon aria-hidden="true" size={17} className="text-admin-accent" />{label}</p>
-              <p className="mt-3 font-display text-4xl leading-none text-admin-accent" aria-label={`${label}: ${value ?? "sin datos"}`}>{value ?? "—"}</p>
+              <p className="mt-3 font-display text-4xl leading-none text-admin-accent" aria-label={`${label}: ${summaryReady ? value : "sin datos"}`}>{summaryReady ? value : "—"}</p>
             </motion.div>)}
         </section>
-        {statsError && <p role="alert" className="mb-5 text-sm text-admin-negative">{statsError}</p>}
         <section aria-labelledby="agenda-title">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <h2 id="agenda-title" className="font-display text-4xl tracking-wide">Agenda</h2>
-            {!loading && <p className="text-sm tabular-nums text-admin-muted">{filteredAppointments.length} de {appointments.length} citas</p>}
+            {summaryReady && <p className="text-sm tabular-nums text-admin-muted">{filteredAppointments.length} citas · {rangeSelected ? "Periodo seleccionado" : "Hoy"}</p>}
           </div>
           <div className="admin-surface my-4 grid gap-3 p-3 sm:grid-cols-[2fr_1fr_1fr] sm:p-4">
             <label className="grid gap-1 text-sm font-bold">Buscar cliente
@@ -381,7 +418,13 @@ export default function AdminDashboard() {
                   <tr>{["Fecha y hora", "Cliente", "Servicio", "Profesional", "Estado", "Acción"].map(label =>
                     <th key={label} scope="col" className="px-4 py-3">{label}</th>)}</tr>
                 </thead>
-                <tbody>{filteredAppointments.map(item => <tr key={item.id}
+                <tbody>{filteredAppointments.map(item => {
+                  const pending = awaitingConfirmation(item, agendaNow);
+                  const canManual = canManageConfirmation && pending;
+                  const action = item.estado === "pendiente" && (canManual || (!pending && item.estado_confirmacion !== "confirmada"))
+                    ? undefined
+                    : nextAction[item.estado];
+                  return <tr key={item.id}
                   className="block border-b border-admin-border p-4 last:border-b-0 hover:bg-gold/10 focus-within:bg-gold/10 md:table-row md:p-0">
                   <td className="block whitespace-nowrap py-1 font-bold md:table-cell md:px-4 md:py-3">
                     {new Date(item.inicio_en).toLocaleDateString("es-VE", { timeZone: item.zona_horaria })}
@@ -392,15 +435,26 @@ export default function AdminDashboard() {
                   <td className="block py-1 md:table-cell md:px-4 md:py-3"><span className="mr-2 text-admin-muted md:hidden">Profesional:</span>{item.profesional_nombre}</td>
                   <td className="block py-1 md:table-cell md:px-4 md:py-3">
                     <span data-status={item.estado} className="admin-badge inline-block whitespace-nowrap rounded px-2 py-1 text-xs font-bold">{statusLabels[item.estado] ?? item.estado}</span>
+                    {pending && <span className="mt-1 block whitespace-nowrap text-xs text-admin-accent">Por confirmar</span>}
                   </td>
                   <td className="block pt-2 md:table-cell md:px-4 md:py-3">
-                    {nextAction[item.estado] ? <button type="button" disabled={updatingId !== null} onClick={() => updateStatus(item)} className="admin-action whitespace-nowrap">
-                      {updatingId === item.id ? "Guardando…" : nextAction[item.estado].label}</button>
+                    <div className="flex flex-wrap items-center gap-2">
+                    {canManual &&
+                      <button type="button" disabled={updatingId !== null} title="Confirmar Manualmente"
+                        aria-label={`Confirmar Manualmente la cita de ${item.cliente_nombre}`}
+                        onClick={() => { setManualError(""); setManualAppointment(item); }} className="admin-action">
+                        <Shield aria-hidden="true" size={17} className="shrink-0" /> Confirmar manualmente
+                      </button>}
+                    {action ? <button type="button" disabled={updatingId !== null} onClick={() => updateStatus(item)} className="admin-action whitespace-nowrap">
+                      {updatingId === item.id ? "Guardando…" : action.label}</button>
                       : item.estado === "en_atencion" ? <button type="button" disabled={paying} onClick={() => { setPaymentAppointment(item); setTip("0"); setPaymentMethod("efectivo"); setPaymentError(""); }}
                         className="admin-action whitespace-nowrap">Completar y Cobrar</button>
-                      : item.estado === "completada" ? <Check aria-label="Cobro completado" size={18} className="text-admin-positive" /> : <span className="text-admin-muted">—</span>}
+                      : item.estado === "completada" ? <Check aria-label="Cobro completado" size={18} className="text-admin-positive" />
+                      : !canManual && <span className="text-admin-muted">—</span>}
+                    </div>
                   </td>
-                </tr>)}</tbody>
+                </tr>;
+                })}</tbody>
               </table>
             </div>}
         </section>
@@ -415,6 +469,22 @@ export default function AdminDashboard() {
       </div>}
       {error && <p role="alert" className="mt-4 rounded border border-admin-negative/50 p-4 text-admin-negative">{error}</p>}
       {toast && <div role={toast.kind === "error" ? "alert" : "status"} className={`admin-surface admin-toast fixed right-4 top-4 z-[60] max-w-[calc(100%-2rem)] px-5 py-3 sm:max-w-sm ${toast.kind === "error" ? "text-admin-negative" : "text-admin-text"}`}>{toast.message}</div>}
+      {manualAppointment && <dialog ref={manualDialog} aria-labelledby="admin-confirm-title" aria-describedby="admin-confirm-help"
+        onCancel={event => { event.preventDefault(); if (updatingId === null) setManualAppointment(null); }}
+        className="admin-surface admin-modal-dialog m-auto w-[calc(100%-2rem)] max-w-sm p-6 text-admin-text backdrop:bg-carbon/80">
+        <h2 id="admin-confirm-title" className="flex items-center gap-2 font-display text-3xl text-admin-accent">
+          <Shield aria-hidden="true" size={22} /> Confirmar manualmente
+        </h2>
+        <p className="mt-2 text-sm text-admin-muted">{manualAppointment.cliente_nombre} · {manualAppointment.servicio_nombre}</p>
+        <p id="admin-confirm-help" className="mt-4 text-sm leading-relaxed">¿Estás seguro de que deseas confirmar esta cita manualmente? El cliente ya no tendrá que confirmar por WhatsApp.</p>
+        <form onSubmit={confirmManually} className="mt-5 space-y-4">
+          {manualError && <p role="alert" className="text-sm text-admin-negative">{manualError}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" autoFocus disabled={updatingId !== null} onClick={() => setManualAppointment(null)} className="admin-action">Cancelar</button>
+            <button type="submit" disabled={updatingId !== null} className="admin-primary">{updatingId === null ? "Sí, confirmar" : "Confirmando…"}</button>
+          </div>
+        </form>
+      </dialog>}
       {paymentAppointment && <div className="admin-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
         <div role="dialog" aria-modal="true" aria-labelledby="payment-title" className="admin-surface admin-modal-dialog max-h-[90vh] w-full max-w-md overflow-y-auto p-5 sm:p-7">
           <h2 id="payment-title" className="font-display text-4xl text-admin-accent">Cobrar cita</h2>

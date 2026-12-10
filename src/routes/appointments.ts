@@ -3,7 +3,9 @@ import bcrypt from "bcrypt";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { pool } from "../config/db.js";
 import { optionalAuth, requireAuth } from "../middleware/auth.js";
-import { emailPattern, otpContact, otpDigest, otpPattern } from "../lib/otp.js";
+import { developmentOtpCode, emailPattern, otpContact, otpDigest, otpPattern } from "../lib/otp.js";
+import { logAppointmentConfirmationReminder } from "../jobs/appointmentConfirmation.js";
+import { cancellationDeadlineError } from "../lib/appointmentCancellation.js";
 
 export const appointmentsRouter = Router();
 const idPattern = /^[1-9]\d*$/;
@@ -18,11 +20,84 @@ appointmentsRouter.get("/manage/:token", async (req: Request, res: Response, nex
   const token = req.params.token;
   if (typeof token !== "string" || !uuidPattern.test(token)) { res.status(400).json({ error: "Enlace inválido" }); return; }
   try {
-    const result = await pool.query(`SELECT c.inicio_en, c.estado, s.nombre AS servicio, p.nombre AS profesional, b.zona_horaria
+    const result = await pool.query(`SELECT c.id, c.inicio_en, c.estado, c.estado_confirmacion,
+      c.confirmacion_solicitada_en + INTERVAL '10 minutes' AS confirmacion_vence_en,
+      s.nombre AS servicio, p.nombre AS profesional, b.zona_horaria
       FROM citas c JOIN servicios s ON s.id = c.servicio_id JOIN usuarios p ON p.id = c.profesional_id
       JOIN sucursales b ON b.id = c.sucursal_id WHERE c.token_gestion = $1`, [token]);
     if (!result.rows[0]) { res.status(404).json({ error: "Cita no encontrada" }); return; }
     res.json({ appointment: result.rows[0] });
+  } catch (error) { next(error); }
+});
+
+async function confirmAsStaff(id: number, req: Request, res: Response): Promise<void> {
+  if (req.user?.rol !== "admin" && req.user?.rol !== "recepcion") {
+    res.status(403).json({ error: "Solo administración y recepción pueden confirmar manualmente." }); return;
+  }
+
+  const { rows } = await pool.query<{ vigente: boolean }>(`WITH cita AS MATERIALIZED (
+    SELECT c.id, c.estado, c.estado_confirmacion, c.inicio_en FROM citas c
+    JOIN usuarios u ON u.sucursal_id = c.sucursal_id AND u.id = $2 AND u.activo AND u.rol IN ('admin', 'recepcion')
+    WHERE c.id = $1 FOR UPDATE OF c
+  ), elegible AS MATERIALIZED (
+    SELECT *, (estado IN ('pendiente', 'confirmada') AND inicio_en > clock_timestamp()) AS vigente FROM cita
+  ), confirmada AS (
+    UPDATE citas c SET estado = 'confirmada', estado_confirmacion = 'confirmada'
+    FROM elegible e WHERE c.id = e.id AND e.vigente
+      AND (e.estado <> 'confirmada' OR e.estado_confirmacion <> 'confirmada')
+    RETURNING c.id, e.estado AS estado_anterior
+  ), auditoria AS (
+    INSERT INTO auditoria_citas (cita_id, actor_usuario_id, estado_anterior, estado_nuevo, motivo)
+    SELECT id, $2, estado_anterior, 'confirmada', 'Confirmación manual por personal de la sucursal'
+    FROM confirmada
+  )
+  SELECT vigente FROM elegible`, [id, req.user.id]);
+  if (!rows[0]) { res.status(404).json({ error: "Cita no encontrada" }); return; }
+  if (!rows[0].vigente) { res.status(409).json({ error: "Esta cita ya no se puede confirmar." }); return; }
+  res.json({ appointment: { id, estado: "confirmada", estado_confirmacion: "confirmada" } });
+}
+
+appointmentsRouter.post("/:id/confirm", (req, res, next) => {
+  // El enlace usa el token de gestión. La confirmación manual requiere una sesión autenticada.
+  if (req.body?.token_gestion === undefined) return requireAuth(req, res, next);
+  return optionalAuth(req, res, next);
+}, async (req: Request, res: Response, next: NextFunction) => {
+  const id = req.params.id;
+  const { token_gestion } = req.body ?? {};
+  if (typeof id !== "string" || !idPattern.test(id) || Number(id) > 2_147_483_647) {
+    res.status(400).json({ error: "Datos de confirmación inválidos" }); return;
+  }
+  try {
+    if (req.user && (req.user.rol !== "cliente" || token_gestion === undefined)) {
+      await confirmAsStaff(Number(id), req, res); return;
+    }
+    if (typeof token_gestion !== "string" || !uuidPattern.test(token_gestion)) {
+      res.status(400).json({ error: "Datos de confirmación inválidos" }); return;
+    }
+    // El plazo se comprueba después de bloquear la cita, incluso si otra operación la tenía bloqueada.
+    const { rows } = await pool.query<{ estado: string; estado_confirmacion: string; solicitada: boolean; confirmada: boolean }>(`WITH cita AS MATERIALIZED (
+      SELECT id, estado, estado_confirmacion, confirmacion_solicitada_en FROM citas
+      WHERE id = $1 AND token_gestion = $2 FOR UPDATE
+    ), confirmada AS (
+      UPDATE citas c SET estado_confirmacion = 'confirmada' FROM cita
+      WHERE c.id = cita.id AND cita.estado IN ('pendiente', 'confirmada')
+        AND cita.estado_confirmacion = 'pendiente'
+        AND cita.confirmacion_solicitada_en + INTERVAL '10 minutes' > clock_timestamp()
+      RETURNING c.id
+    )
+    SELECT estado, estado_confirmacion, confirmacion_solicitada_en IS NOT NULL AS solicitada,
+      EXISTS (SELECT 1 FROM confirmada) AS confirmada FROM cita`, [Number(id), token_gestion]);
+    const appointment = rows[0];
+    if (!appointment) { res.status(404).json({ error: "Cita no encontrada" }); return; }
+    if (!["pendiente", "confirmada"].includes(appointment.estado)) {
+      res.status(409).json({ error: "Esta cita ya no se puede confirmar." }); return;
+    }
+    if (!appointment.confirmada && appointment.estado_confirmacion !== "confirmada") {
+      res.status(409).json({ error: appointment.solicitada
+        ? "El plazo para confirmar tu cita ha vencido."
+        : "El plazo para confirmar se abre 30 minutos antes de tu cita." }); return;
+    }
+    res.json({ appointment: { id: Number(id), estado_confirmacion: "confirmada" } });
   } catch (error) { next(error); }
 });
 
@@ -36,8 +111,8 @@ appointmentsRouter.patch("/manage/:token/cancel", async (req: Request, res: Resp
     const current = result.rows[0];
     if (!current) { await client.query("ROLLBACK"); res.status(404).json({ error: "Cita no encontrada" }); return; }
     if (!["pendiente", "confirmada"].includes(current.estado)) { await client.query("ROLLBACK"); res.status(400).json({ error: "Esta cita ya no puede cancelarse" }); return; }
-    const updated = await client.query(`UPDATE citas SET estado = 'cancelada' WHERE id = $1 AND inicio_en > NOW() + INTERVAL '2 hours' RETURNING id, estado`, [current.id]);
-    if (!updated.rowCount) { await client.query("ROLLBACK"); res.status(400).json({ error: "La cancelación requiere más de 2 horas de anticipación" }); return; }
+    const updated = await client.query(`UPDATE citas SET estado = 'cancelada' WHERE id = $1 AND inicio_en >= clock_timestamp() + INTERVAL '2 hours' RETURNING id, estado`, [current.id]);
+    if (!updated.rowCount) { await client.query("ROLLBACK"); res.status(400).json({ error: cancellationDeadlineError }); return; }
     await client.query(`INSERT INTO auditoria_citas (cita_id, actor_usuario_id, estado_anterior, estado_nuevo, motivo)
       VALUES ($1, $2, $3, 'cancelada', 'Cancelación mediante enlace de gestión')`, [current.id, current.cliente_id, current.estado]);
     await client.query("COMMIT");
@@ -66,6 +141,9 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
   if (guest && (typeof otp_code !== "string" || !otpPattern.test(otp_code))) {
     res.status(400).json({ error: "Ingresa el código de verificación de seis dígitos.", code: "OTP_REQUIRED" }); return;
   }
+  // El OTP maestro solo omite la verificación del contacto al ejecutar el backend en desarrollo.
+  const testOtp = developmentOtpCode();
+  const useTestOtp = guest && testOtp !== undefined && otp_code === testOtp;
   const start = new Date(start_time);
   if (start.getTime() <= Date.now() || start.getUTCSeconds() !== 0 || start.getUTCMilliseconds() !== 0) {
     res.status(400).json({ error: "La hora de inicio debe ser futura y exacta al minuto" }); return;
@@ -75,7 +153,7 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
   try {
     await client.query("BEGIN"); begun = true;
     let otpId: string | undefined;
-    if (guest) {
+    if (guest && !useTestOtp) {
       const secret = process.env.JWT_SECRET;
       if (!secret) { await client.query("ROLLBACK"); begun = false; res.status(503).json({ error: "La verificación no está disponible." }); return; }
       // El bloqueo impide que dos reservas consuman el mismo código.
@@ -168,12 +246,19 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
         res.status(400).json({ error: "El código venció. Solicita otro.", code: "OTP_INVALID" }); return;
       }
     }
-    const inserted = await client.query(`INSERT INTO citas (sucursal_id, cliente_id, cliente_nombre, cliente_telefono, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado, token_gestion, consentimiento_recordatorio)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pendiente', $9, $10, $11, $12, $13)
-      RETURNING id, sucursal_id, cliente_id, cliente_nombre, cliente_telefono, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado, token_gestion`,
+    // Las reservas de última hora abren el plazo en la misma transacción de creación.
+    const inserted = await client.query<{ id: number; recordatorio_enviado: boolean }>(`WITH solicitud AS (
+      SELECT CASE WHEN $7::timestamptz <= statement_timestamp() + INTERVAL '30 minutes'
+        THEN statement_timestamp() END AS solicitada_en
+    )
+    INSERT INTO citas (sucursal_id, cliente_id, cliente_nombre, cliente_telefono, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado, token_gestion, consentimiento_recordatorio, recordatorio_enviado, confirmacion_solicitada_en)
+      SELECT $1, $2, $3, $4, $5, $6, $7, $8, 'pendiente', $9, $10, $11, $12, $13, solicitada_en IS NOT NULL, solicitada_en FROM solicitud
+      RETURNING id, sucursal_id, cliente_id, cliente_nombre, cliente_telefono, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado, token_gestion, recordatorio_enviado`,
       [service.sucursal_id, clientId, name, bookingPhone, chosenId, service_id, start.toISOString(), end.toISOString(), service.precio_base, service.duracion_min, commission, randomUUID(), consentimiento_recordatorio === true]);
     await client.query("COMMIT"); begun = false;
-    res.status(201).json({ appointment: inserted.rows[0] });
+    const appointment = inserted.rows[0]!;
+    if (appointment.recordatorio_enviado) logAppointmentConfirmationReminder(appointment.id);
+    res.status(201).json({ appointment });
   } catch (error) {
     if (begun) await client.query("ROLLBACK");
     if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") { res.status(409).json({ error: "Datos de contacto ya registrados" }); return; }

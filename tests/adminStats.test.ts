@@ -47,7 +47,9 @@ describe("estadísticas del panel", () => {
     const today = (await pool.query<{ day: string }>("SELECT (NOW() AT TIME ZONE 'America/Caracas')::date::text AS day")).rows[0]!.day;
     for (const [day, state, price] of [[today, "pendiente", 12.5], [today, "en_atencion", 30], [today, "cancelada", 80], ["2020-01-01", "pendiente", 100]] as const) {
       const row = await pool.query<{ id: number }>(`INSERT INTO citas (sucursal_id, cliente_nombre, cliente_telefono, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado)
-        VALUES ($1, 'Prueba', '5551234567', $2, $3, $4::date + time '12:00', $4::date + time '12:30', $5, $6, 30, 45) RETURNING id`, [branchId, professionalId, serviceId, day, state, price]);
+        SELECT $1, 'Prueba', '5551234567', $2, $3, inicio, inicio + INTERVAL '30 minutes', $5, $6, 30, 45
+        FROM (SELECT (($4::date + time '23:59:59.999') AT TIME ZONE 'America/Caracas') AS inicio) AS cita RETURNING id`,
+        [branchId, professionalId, serviceId, day, state, price]);
       ids.push(row.rows[0]!.id);
     }
     const response = await request(app).get("/api/admin/stats/today").set("Authorization", `Bearer ${token}`);
@@ -100,6 +102,28 @@ describe("estadísticas del panel", () => {
     const valid = await request(app).get(path).set("Authorization", `bearer  ${token}`);
     expect(valid.status).toBe(200);
     expect(valid.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("marca y cuenta las mismas citas del día pendientes de confirmar", async () => {
+    const { rows } = await pool.query<{ id: number }>(`INSERT INTO citas
+      (sucursal_id, cliente_nombre, profesional_id, servicio_id, inicio_en, fin_en, estado, estado_confirmacion, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado)
+      SELECT $1, 'Cliente', $2, $3, inicio, inicio + INTERVAL '30 minutes', estado, confirmacion, 0, 30, 45
+      FROM (VALUES
+        (((NOW() AT TIME ZONE 'America/Caracas')::date + time '23:59:59.999') AT TIME ZONE 'America/Caracas', 'confirmada', 'pendiente'),
+        (((NOW() AT TIME ZONE 'America/Caracas')::date + time '23:59:59.999') AT TIME ZONE 'America/Caracas', 'confirmada', 'confirmada'),
+        (((NOW() AT TIME ZONE 'America/Caracas')::date::timestamp) AT TIME ZONE 'America/Caracas', 'pendiente', 'pendiente')
+      ) AS citas(inicio, estado, confirmacion) RETURNING id`, [branchId, professionalId, serviceId]);
+    ids.push(...rows.map(row => row.id));
+    const headers = { Authorization: `Bearer ${token}` };
+    const stats = await request(app).get("/api/admin/stats/today").set(headers);
+    const agenda = await request(app).get("/api/admin/appointments/today").set(headers);
+    expect(stats.status).toBe(200);
+    expect(agenda.status).toBe(200);
+    const day = (await pool.query<{ day: string }>("SELECT (NOW() AT TIME ZONE 'America/Caracas')::date::text AS day")).rows[0]!.day;
+    const pending = agenda.body.appointments.filter((row: { fecha_local: string; por_confirmar: boolean }) =>
+      row.fecha_local === day && row.por_confirmar);
+    expect(pending.map((row: { id: number }) => row.id)).toEqual([ids[0], rows[0]!.id]);
+    expect(stats.body.citas_pendientes).toBe(pending.length);
   });
 
   it("edita los contactos del staff autenticado y protege cuentas ajenas", async () => {

@@ -4,8 +4,10 @@ import BookingCalendar from "../components/BookingCalendar";
 import BookingOtpDialog from "../components/BookingOtpDialog";
 import { BarberChoices, ServiceChoices, SlotChoices, type Service, type Professional } from "../components/BookingChoices";
 import { caracasToday, confirmationDate, dateLabel, startIso, time12 } from "../lib/bookingDate";
+import { getTheme } from "../lib/useTheme";
 
-type Appointment = { id: number; profesional_id: number; inicio_en: string };
+type Appointment = { id: number; profesional_id: number; inicio_en: string; token_gestion: string };
+type Availability = { scheduled: string[]; available: string[] };
 type LoadState = "loading" | "ready" | "error";
 export type BookingSelection = { service: Service; professional?: Professional };
 type Props = { onExit: () => void; preselectToday?: boolean; selection?: BookingSelection; notice?: string; exitLabel?: string };
@@ -13,6 +15,10 @@ type ClientProfile = { nombre: string; rol: string };
 const primary = "rounded-[4px] bg-gold px-6 py-3 font-bold text-carbon hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-opacity disabled:cursor-not-allowed disabled:opacity-50";
 const phonePattern = /^\+?[0-9 ()-]{7,30}$/;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function isTimeList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(item => typeof item === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(item));
+}
 
 function Booking({ onExit, preselectToday = false, selection, notice, exitLabel = "Volver al inicio" }: Props) {
   // Una cita anterior solo aporta opciones del catálogo vigente, nunca su precio ni horario.
@@ -24,7 +30,8 @@ function Booking({ onExit, preselectToday = false, selection, notice, exitLabel 
   // La reserva para hoy parte del día de Caracas y permite cambiarlo en el calendario.
   const [date, setDate] = useState(() => preselectToday ? caracasToday() : "");
   const [time, setTime] = useState("");
-  const [slots, setSlots] = useState<string[]>([]);
+  const [availability, setAvailability] = useState<Availability>({ scheduled: [], available: [] });
+  const availableTimes = new Set(availability.available);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -136,18 +143,23 @@ function Booking({ onExit, preselectToday = false, selection, notice, exitLabel 
   useEffect(() => {
     if (!date || !service || professional === undefined || step !== 4) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({ service_id: String(service.id), date });
+    const params = new URLSearchParams({ service_id: String(service.id), date, include_scheduled: "true" });
     if (professional) params.set("professional_id", String(professional.id));
     fetch("/api/availability?" + params, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error("No se pudo consultar la disponibilidad");
         const data: unknown = await response.json();
-        if (!Array.isArray(data) || !data.every((item) => typeof item === "string")) throw new Error("Respuesta inesperada");
-        setSlots(data.filter((slot) => new Date(startIso(date, slot)).getTime() > Date.now()));
+        if (!data || typeof data !== "object" || !("scheduled" in data) || !("available" in data) ||
+            !isTimeList(data.scheduled) || !isTimeList(data.available)) throw new Error("Respuesta inesperada");
+        if (controller.signal.aborted) return;
+        setAvailability({
+          scheduled: data.scheduled,
+          available: data.available.filter(slot => new Date(startIso(date, slot)).getTime() > Date.now()),
+        });
         setAvailabilityState("ready");
       })
-      .catch((reason: unknown) => {
-        if (reason instanceof Error && reason.name === "AbortError") return;
+      .catch(() => {
+        if (controller.signal.aborted) return;
         setAvailabilityState("error");
       });
     return () => controller.abort();
@@ -245,18 +257,20 @@ function Booking({ onExit, preselectToday = false, selection, notice, exitLabel 
           <div><dt className="text-sm text-cream/65">Número de cita</dt><dd>#{appointment.id}</dd></div>
         </dl>
         <p className="mt-7 text-sm leading-relaxed text-cream/70">Si necesitas cancelar, hazlo con 2 horas de anticipación. Tienes 10 minutos de cortesía al llegar.</p>
+        <a href={`/manage/${encodeURIComponent(appointment.token_gestion)}`} className="mt-4 block text-gold underline underline-offset-4">Abre y guarda el enlace para confirmar tu cita</a>
         <button type="button" onClick={onExit} className={primary + " mt-8"}>{exitLabel}</button>
       </section>
     </main>
   );
 
-  const titles = ["", "ELIGE TU SERVICIO", "ELIGE TU PROFESIONAL", "ELIGE LA FECHA", "ELIGE LA HORA", "CONFIRMA TU CITA"];
+  const titles = ["", "ELIGE TU SERVICIO", "ELIGE TU PROFESIONAL", "ELIGE LA FECHA", "ELIGE LA HORA", "REVISA TU RESERVA"];
+  const accent = step === 4 ? "text-accent" : "text-gold";
   return (
-    <main className="min-h-screen overflow-x-clip bg-carbon font-sans text-cream">
+    <main className={`booking-shell ${getTheme()} min-h-screen overflow-x-clip font-sans ${step === 4 ? "bg-background text-foreground" : "bg-carbon text-cream"}`}>
       <div className="max-w-4xl mx-auto px-4 py-12 flex min-h-screen flex-col">
         <header>
           <div className="flex items-center justify-between gap-4">
-            <button type="button" disabled={submitting} onClick={onExit} className="font-display text-2xl tracking-wider text-gold">Barbería Premium</button>
+            <button type="button" disabled={submitting} onClick={onExit} className={`font-display text-2xl tracking-wider ${accent}`}>Barbería Premium</button>
             <button type="button" disabled={leaving || submitting} onClick={goBack} className="rounded border border-gold/50 px-4 py-2 text-sm hover:border-gold">{step === 1 ? exitLabel : "Volver atrás"}</button>
           </div>
           <div className="mt-5 h-1 overflow-hidden rounded bg-cream/15" role="progressbar" aria-label="Progreso de la reserva" aria-valuenow={step} aria-valuemin={0} aria-valuemax={5} aria-valuetext={`Paso ${step} de 5`}>
@@ -265,9 +279,9 @@ function Booking({ onExit, preselectToday = false, selection, notice, exitLabel 
         </header>
         <section key={step} ref={panel} inert={leaving} aria-labelledby="booking-title" className="my-auto w-full py-8 sm:py-12">
           <div className="mb-8 text-center">
-            <p className="text-xs font-bold uppercase tracking-[0.25em] text-gold">Reserva · Paso {step} de 5</p>
-            <h1 id="booking-title" tabIndex={-1} ref={heading} className="mt-2 font-display text-5xl leading-none text-cream outline-none sm:text-7xl">{titles[step]}</h1>
-            {step > 1 && <p className="mt-3 text-cream/75">{service?.nombre}{step > 2 && " · " + (professional?.nombre ?? "Cualquiera disponible")}</p>}
+            <p className={`text-xs font-bold uppercase tracking-[0.25em] ${accent}`}>Reserva · Paso {step} de 5</p>
+            <h1 id="booking-title" tabIndex={-1} ref={heading} className="mt-2 font-display text-5xl leading-none outline-none sm:text-7xl">{titles[step]}</h1>
+            {step > 1 && <p className={`mt-3 ${step === 4 ? "text-muted" : "text-cream/75"}`}>{service?.nombre}{step > 2 && " · " + (professional?.nombre ?? "Cualquiera disponible")}</p>}
             {notice && step <= 2 && <p role="status" className="mt-4 text-sm text-gold">{notice}</p>}
           </div>
           {step <= 2 && catalogState === "loading" && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Cargando opciones">{[1, 2, 3].map((item) => <div key={item} className="h-44 rounded-[4px] border border-gold/15 bg-cream/5 p-6"><div className="h-7 w-2/3 rounded bg-cream/10 motion-safe:animate-pulse" /><div className="mt-6 h-4 w-1/2 rounded bg-cream/10 motion-safe:animate-pulse" /></div>)}</div>}
@@ -287,20 +301,26 @@ function Booking({ onExit, preselectToday = false, selection, notice, exitLabel 
             changeStep(4, () => setAvailabilityState("loading"));
           }} />}
           {step === 4 && <>
-            <p className="mb-6 text-center text-sm text-cream/75">{dateLabel(date)} · Hora de Caracas</p>
+            <p className="mb-6 text-center text-sm text-muted">{dateLabel(date)} · Hora de Caracas</p>
             {error && <p role="alert" className="mb-4 rounded border border-gold/40 p-4">{error}</p>}
-            {availabilityState === "loading" && <p role="status" className="text-center text-gold">Consultando horarios…</p>}
+            {availabilityState === "loading" && <p role="status" className="text-center text-accent">Consultando horarios…</p>}
             {availabilityState === "error" && <div role="alert" className="text-center"><p>No pudimos consultar los horarios.</p>
               <button type="button" onClick={() => { setAvailabilityState("loading"); setAvailabilityRetry(value => value + 1); }} className={primary + " mt-4"}>Reintentar</button></div>}
-            {availabilityState === "ready" && (slots.length
-              ? <SlotChoices slots={slots} selected={time} choose={slot => { setTime(slot); setError(""); changeStep(5); }} />
-              : <div className="text-center"><p>No quedan horarios libres para esta fecha.</p>
-                  <button type="button" className={primary + " mt-4"} onClick={goBack}>Elegir otro día</button></div>)}
+            {availabilityState === "ready" && <>
+              {availability.scheduled.length > 0 && <SlotChoices slots={availability.scheduled} available={availableTimes} selected={time}
+                choose={slot => { setTime(slot); setError(""); changeStep(5); }} />}
+              {availableTimes.size === 0 && <div className="mt-6 text-center"><p>No quedan horarios libres para esta fecha.</p>
+                <button type="button" className={primary + " mt-4"} onClick={goBack}>Elegir otro día</button></div>}
+            </>}
           </>}
+          {step === 5 && <p className="mx-auto mb-5 max-w-xl rounded border border-negative/40 bg-card p-4 text-sm font-bold text-negative">
+            Recuerda confirmar tu cita 30 minutos antes; de lo contrario, se cancelará automáticamente.
+            Tendrás 10 minutos desde la solicitud para responder.
+          </p>}
           {step === 5 && <form onSubmit={confirm} className="mx-auto max-w-xl space-y-5"><p className="rounded-[4px] border border-gold/30 bg-whiskey/20 p-4">{service?.nombre} · {professional?.nombre ?? "Cualquiera disponible"} · {dateLabel(date)} · {time12(time)} (Caracas)</p>{clientProfile ? <p className="border-l-2 border-gold bg-cream/5 px-4 py-3 text-cream/85">Reservando como <strong className="text-gold">{clientProfile.nombre}</strong></p>
             : clientToken ? <div className="space-y-2"><p role={profileError ? "alert" : "status"}>{profileError || "Validando tu cuenta…"}</p>
               {profileError && <button type="button" className="text-gold underline" onClick={() => { setProfileError(""); setProfileRetry(value => value + 1); }}>Reintentar</button>}
-            </div> : <fieldset disabled={submitting || otpOpen} className="space-y-5"><div><label htmlFor="client-name" className="mb-2 block font-bold text-gold">Nombre completo *</label><input id="client-name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className="w-full rounded-[4px] border border-gold/60 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold" /></div><div><label htmlFor="client-phone" className="mb-2 block font-bold text-gold">Teléfono *</label><input id="client-phone" required type="tel" minLength={7} maxLength={30} value={phone} onFocus={() => setPhoneTouched(true)} onChange={(event) => setPhone(event.target.value)} aria-invalid={phoneTouched && !phoneValid} aria-describedby="phone-help" className={`w-full rounded-[4px] border-2 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold ${!phoneTouched ? "border-gold/60" : phoneValid ? "border-emerald-600" : "border-[#C1292E]"}`} /><p id="phone-help" className={`mt-1 text-xs ${phoneTouched && !phoneValid ? "text-[#F07A7D]" : "text-cream/60"}`}>{phoneTouched ? phoneValid ? "Teléfono válido." : "Introduce un teléfono válido de 7 a 30 caracteres." : "Incluye el código de área."}</p></div><div><label htmlFor="client-email" className="mb-2 block font-bold text-gold">Email (opcional)</label><input id="client-email" type="email" maxLength={160} value={email} onFocus={() => setEmailTouched(true)} onChange={(event) => setEmail(event.target.value)} aria-invalid={emailTouched && !emailValid} aria-describedby="email-help" className={`w-full rounded-[4px] border-2 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold ${!emailTouched ? "border-gold/60" : emailValid ? "border-emerald-600" : "border-[#C1292E]"}`} /><p id="email-help" className={`mt-1 text-xs ${emailTouched && !emailValid ? "text-[#F07A7D]" : "text-cream/60"}`}>{emailTouched ? emailValid ? "Email válido." : "Introduce un email válido." : "Opcional para tu reserva."}</p></div></fieldset>}<label className="flex items-start gap-3 text-sm text-cream"><input type="checkbox" checked={reminderConsent} onChange={(event) => setReminderConsent(event.target.checked)} className="mt-1 accent-[#C9A96E]" />Acepto recibir un recordatorio de esta cita por email o WhatsApp, si el canal está disponible.</label>{error && !otpOpen && <p role="alert" className="rounded-[4px] border border-gold/50 p-4">{error}</p>}<button type="submit" disabled={submitting || (clientToken ? !clientProfile : !guestValid)} className={primary}>{submitting ? "Confirmando…" : "Confirmar Cita"}</button></form>}
+            </div> : <fieldset disabled={submitting || otpOpen} className="space-y-5"><div><label htmlFor="client-name" className="mb-2 block font-bold text-gold">Nombre completo *</label><input id="client-name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className="w-full rounded-[4px] border border-gold/60 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold" /></div><div><label htmlFor="client-phone" className="mb-2 block font-bold text-gold">Teléfono *</label><input id="client-phone" required type="tel" minLength={7} maxLength={30} value={phone} onFocus={() => setPhoneTouched(true)} onChange={(event) => setPhone(event.target.value)} aria-invalid={phoneTouched && !phoneValid} aria-describedby="phone-help" className={`w-full rounded-[4px] border-2 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold ${!phoneTouched ? "border-gold/60" : phoneValid ? "border-emerald-600" : "border-[#C1292E]"}`} /><p id="phone-help" className={`mt-1 text-xs ${phoneTouched && !phoneValid ? "text-[#F07A7D]" : "text-cream/60"}`}>{phoneTouched ? phoneValid ? "Teléfono válido." : "Introduce un teléfono válido de 7 a 30 caracteres." : "Incluye el código de área."}</p></div><div><label htmlFor="client-email" className="mb-2 block font-bold text-gold">Email (opcional)</label><input id="client-email" type="email" maxLength={160} value={email} onFocus={() => setEmailTouched(true)} onChange={(event) => setEmail(event.target.value)} aria-invalid={emailTouched && !emailValid} aria-describedby="email-help" className={`w-full rounded-[4px] border-2 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold ${!emailTouched ? "border-gold/60" : emailValid ? "border-emerald-600" : "border-[#C1292E]"}`} /><p id="email-help" className={`mt-1 text-xs ${emailTouched && !emailValid ? "text-[#F07A7D]" : "text-cream/60"}`}>{emailTouched ? emailValid ? "Email válido." : "Introduce un email válido." : "Opcional para tu reserva."}</p></div></fieldset>}<label className="flex items-start gap-3 text-sm text-cream"><input type="checkbox" checked={reminderConsent} onChange={(event) => setReminderConsent(event.target.checked)} className="mt-1 accent-[#C9A96E]" />Acepto recibir un recordatorio adicional por email o WhatsApp, si el canal está disponible.</label>{error && !otpOpen && <p role="alert" className="rounded-[4px] border border-gold/50 p-4">{error}</p>}<button type="submit" disabled={submitting || (clientToken ? !clientProfile : !guestValid)} className={primary}>{submitting ? "Reservando…" : "Reservar cita"}</button></form>}
         </section>
       </div>
       {otpOpen && <BookingOtpDialog contact={contact} busy={submitting} error={error} toast={toast}

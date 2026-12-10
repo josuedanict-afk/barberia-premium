@@ -119,10 +119,69 @@ describe("operación diaria", () => {
     const url = `/api/appointments/manage/${row.rows[0]!.token_gestion}`;
     const viewed = await request(app).get(url);
     expect(viewed.status).toBe(200);
-    expect(Object.keys(viewed.body.appointment).sort()).toEqual(["estado", "inicio_en", "profesional", "servicio", "zona_horaria"]);
+    expect(Object.keys(viewed.body.appointment).sort()).toEqual(["confirmacion_vence_en", "estado", "estado_confirmacion", "id", "inicio_en", "profesional", "servicio", "zona_horaria"]);
+    expect(viewed.body.appointment.estado_confirmacion).toBe("pendiente");
+    expect(viewed.body.appointment.confirmacion_vence_en).toBeNull();
     expect((await request(app).patch(`${url}/cancel`)).status).toBe(200);
     expect((await request(app).patch(`${url}/cancel`)).status).toBe(400);
     expect((await request(app).get("/api/appointments/manage/00000000-0000-0000-0000-000000000000")).status).toBe(404);
+  });
+
+  it("aplica el mismo plazo en el panel y el enlace de gestión", async () => {
+    const { rows } = await pool.query<{ id: number; token_gestion: string }>(`INSERT INTO citas
+      (sucursal_id, cliente_nombre, profesional_id, servicio_id, inicio_en, fin_en, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado)
+      VALUES ($1, 'Cliente', $2, $3, NOW() + INTERVAL '119 minutes', NOW() + INTERVAL '149 minutes', 20, 30, 45)
+      RETURNING id, token_gestion`, [branchId, professionalId, serviceId]);
+    const { id, token_gestion } = rows[0]!;
+    appointmentIds.push(id);
+    const adminCancel = () => request(app).patch(`/api/admin/appointments/${id}/status`)
+      .set("Authorization", `Bearer ${adminToken}`).send({ nuevo_estado: "cancelada" });
+    const late = await adminCancel();
+    const manage = await request(app).patch(`/api/appointments/manage/${token_gestion}/cancel`);
+    expect(late.status).toBe(400);
+    expect(manage.status).toBe(400);
+    expect(late.body).toEqual({ error: "No puedes cancelar con menos de 2 horas de anticipación. Por favor, comunícate directamente con la barbería." });
+    expect(manage.body).toEqual(late.body);
+    expect((await pool.query("SELECT 1 FROM auditoria_citas WHERE cita_id = $1", [id])).rowCount).toBe(0);
+    await pool.query("UPDATE citas SET inicio_en = NOW() + INTERVAL '121 minutes', fin_en = NOW() + INTERVAL '151 minutes' WHERE id = $1", [id]);
+    expect((await adminCancel()).status).toBe(200);
+  });
+
+  it("confirma sin PIN con administración o recepción de la misma sucursal", async () => {
+    const { rows } = await pool.query<{ id: number }>(`INSERT INTO citas
+      (sucursal_id, cliente_nombre, profesional_id, servicio_id, inicio_en, fin_en, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado)
+      SELECT $1, 'Cliente', $2, $3, NOW() + espera, NOW() + espera + INTERVAL '30 minutes', 20, 30, 45
+      FROM (VALUES (INTERVAL '1 day'), (INTERVAL '2 days')) AS citas(espera) RETURNING id`,
+      [branchId, professionalId, serviceId]);
+    const adminAppointment = rows[0]!.id;
+    const receptionAppointment = rows[1]!.id;
+    appointmentIds.push(adminAppointment, receptionAppointment);
+    const otherId = (await pool.query<{ id: number }>("INSERT INTO usuarios (nombre, rol) VALUES ('Admin sin sucursal', 'admin') RETURNING id")).rows[0]!.id;
+    vi.stubEnv("ADMIN_SECRET_CODE", undefined);
+    try {
+      const confirm = (id: number, token: string) => request(app).post(`/api/appointments/${id}/confirm`)
+        .set("Authorization", `Bearer ${token}`);
+      const otherToken = jwt.sign({ rol: "admin" }, process.env.JWT_SECRET!, { subject: String(otherId) });
+      const professionalToken = jwt.sign({ rol: "profesional" }, process.env.JWT_SECRET!, { subject: String(professionalId) });
+      expect((await request(app).post(`/api/appointments/${adminAppointment}/confirm`)).status).toBe(401);
+      expect((await confirm(adminAppointment, clientToken)).status).toBe(403);
+      expect((await confirm(adminAppointment, professionalToken)).status).toBe(403);
+      expect((await confirm(adminAppointment, otherToken)).status).toBe(404);
+
+      for (const [id, token, actor] of [[adminAppointment, adminToken, adminId], [receptionAppointment, receptionToken, receptionId]] as const) {
+        const confirmed = await confirm(id, token);
+        expect(confirmed.status).toBe(200);
+        expect(confirmed.body.appointment).toEqual({ id, estado: "confirmada", estado_confirmacion: "confirmada" });
+        expect((await confirm(id, token)).status).toBe(200);
+        const audit = await pool.query("SELECT actor_usuario_id, estado_anterior, estado_nuevo FROM auditoria_citas WHERE cita_id = $1", [id]);
+        expect(audit.rows).toEqual([{ actor_usuario_id: actor, estado_anterior: "pendiente", estado_nuevo: "confirmada" }]);
+      }
+      await pool.query("UPDATE citas SET estado = 'cancelada' WHERE id = $1", [adminAppointment]);
+      expect((await confirm(adminAppointment, adminToken)).status).toBe(409);
+    } finally {
+      vi.unstubAllEnvs();
+      await pool.query("DELETE FROM usuarios WHERE id = $1", [otherId]);
+    }
   });
 
   it("aísla los bloqueos y la caja entre sucursales", async () => {

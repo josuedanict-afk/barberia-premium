@@ -21,7 +21,10 @@ function timeLabel(minutes: number): string {
 
 availabilityRouter.get("/", async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { service_id, date, professional_id } = req.query;
+    const { service_id, date, professional_id, include_scheduled } = req.query;
+    if (include_scheduled !== undefined && include_scheduled !== "true") {
+      res.status(400).json({ error: "Formato de disponibilidad inválido" }); return;
+    }
     if (typeof service_id !== "string" || !idPattern.test(service_id) || !Number.isSafeInteger(Number(service_id)) || typeof date !== "string" || !validDate(date) || (professional_id !== undefined && (typeof professional_id !== "string" || !idPattern.test(professional_id) || !Number.isSafeInteger(Number(professional_id))))) {
       res.status(400).json({ error: "Parámetros de disponibilidad inválidos" }); return;
     }
@@ -37,7 +40,9 @@ availabilityRouter.get("/", async (req: Request, res: Response, next: NextFuncti
       JOIN usuarios u ON u.id = p.usuario_id
       WHERE h.dia_semana = $1 AND p.sucursal_id = $2 AND p.activo AND u.activo
         AND ($3::int IS NULL OR h.profesional_id = $3)`, [day, service.sucursal_id, professional_id === undefined ? null : Number(professional_id)]);
-    if (schedules.rows.length === 0) { res.json([]); return; }
+    if (schedules.rows.length === 0) {
+      res.json(include_scheduled ? { available: [], scheduled: [] } : []); return;
+    }
     const occupied = await pool.query<Occupied>(`SELECT c.profesional_id,
       EXTRACT(EPOCH FROM ((c.inicio_en AT TIME ZONE $2) - ($1::date)::timestamp)) / 60 AS start_min,
       EXTRACT(EPOCH FROM ((GREATEST(c.fin_en, c.inicio_en + make_interval(mins => c.duracion_aplicada_min + s.buffer_min)) AT TIME ZONE $2) - ($1::date)::timestamp)) / 60 AS end_min
@@ -55,15 +60,18 @@ availabilityRouter.get("/", async (req: Request, res: Response, next: NextFuncti
         AND (profesional_id IS NULL OR $4::int IS NULL OR profesional_id = $4)`, [date, service.zona_horaria, service.sucursal_id, professional_id === undefined ? null : Number(professional_id)]);
     const duration = service.duracion_min + service.buffer_min;
     const slots = new Set<number>();
+    const scheduled = new Set<number>();
     for (const schedule of schedules.rows) {
       const start = Number(schedule.start_min);
       const end = Number(schedule.end_min);
       for (let minute = start; minute + duration <= end; minute += duration) {
+        scheduled.add(minute);
         const conflict = occupied.rows.some((booking) => booking.profesional_id === schedule.profesional_id && minute < Number(booking.end_min) && minute + duration > Number(booking.start_min));
         const blocked = blocks.rows.some((block) => (block.profesional_id === null || block.profesional_id === schedule.profesional_id) && minute < Number(block.end_min) && minute + duration > Number(block.start_min));
         if (!conflict && !blocked) slots.add(minute);
       }
     }
-    res.json([...slots].sort((a, b) => a - b).map(timeLabel));
+    const available = [...slots].sort((a, b) => a - b).map(timeLabel);
+    res.json(include_scheduled ? { available, scheduled: [...scheduled].sort((a, b) => a - b).map(timeLabel) } : available);
   } catch (error) { next(error); }
 });

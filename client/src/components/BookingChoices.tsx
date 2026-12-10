@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Lock } from "lucide-react";
 import { time12 } from "../lib/bookingDate";
 
 export type Service = { id: number; sucursal_id: number; nombre: string; duracion_min: number; precio_base: string };
@@ -52,17 +53,25 @@ export function BarberChoices({ people, selected, choose }: { people: Profession
   </div>;
 }
 
-export function SlotChoices({ slots, selected, choose }: { slots: string[]; selected: string; choose: (s: string) => void }) {
+export function SlotChoices({ slots, available, selected, choose }: { slots: string[]; available: ReadonlySet<string>; selected: string; choose: (s: string) => void }) {
   return <div className="mx-auto max-w-2xl space-y-6">
+    {slots.some(slot => !available.has(slot)) && <p className="flex items-center justify-center gap-2 text-sm text-muted">
+      <Lock aria-hidden="true" size={14} /> Los horarios con candado no están disponibles.
+    </p>}
     {["MAÑANA", "TARDE"].map((label, i) => {
       const times = slots.filter(slot => (slot < "12:00") === (i === 0));
       return <section key={label} aria-label={label}>
-        <h2 className="mb-3 border-b border-gold/30 pb-2 font-display text-2xl tracking-wider text-gold">{label}</h2>
+        <h2 className="mb-3 border-b border-line pb-2 font-display text-2xl tracking-wider text-accent">{label}</h2>
         {times.length ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{times.map(slot =>
-          <button type="button" key={slot} aria-pressed={slot === selected} onClick={() => choose(slot)}
-            className="min-h-12 rounded border border-gold/40 bg-[#252322] px-2 font-bold tabular-nums hover:border-gold hover:text-gold aria-pressed:border-gold">
+          available.has(slot) ? <button type="button" key={slot} aria-pressed={slot === selected} onClick={() => choose(slot)}
+            className="min-h-12 rounded border border-accent/50 bg-card px-2 font-bold tabular-nums hover:border-accent hover:text-accent focus-visible:outline-accent aria-pressed:border-accent">
             {time12(slot)}
-          </button>)}</div> : <p className="text-sm text-cream/65">Sin horarios disponibles.</p>}
+          </button> : <span key={slot} title="Horario no disponible" className="cursor-not-allowed">
+            <button type="button" disabled className="pointer-events-none flex min-h-12 w-full items-center justify-center gap-2 rounded border border-line bg-[#2A2A2A] px-2 font-bold tabular-nums text-[#A0A0A0] [.light_&]:bg-[#EAE5DC] [.light_&]:text-[#625D56]">
+              <Lock aria-hidden="true" size={14} /> {time12(slot)}
+              <span className="sr-only">Horario no disponible</span>
+            </button>
+          </span>)}</div> : <p className="text-sm text-muted">Sin horarios disponibles.</p>}
       </section>;
     })}
   </div>;

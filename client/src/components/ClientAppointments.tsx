@@ -2,16 +2,15 @@ import { useLayoutEffect, useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { CalendarDays, Clock3, RotateCcw, Scissors, X } from "lucide-react";
 import type { ClientAppointment } from "../lib/clientPortal";
+import { cancellationDeadlineError, cancellationWindow } from "../lib/appointmentCancellation";
 
 const states: Record<string, string> = {
   pendiente: "Pendiente", confirmada: "Confirmada", en_atencion: "En atención",
   completada: "Completada", cancelada: "Cancelada", no_asistio: "No asistió",
 };
-const cancellationWindow = 2 * 60 * 60 * 1000;
-
 export function canCancel(item: ClientAppointment, now: number) {
   return (item.estado === "pendiente" || item.estado === "confirmada") &&
-    Date.parse(item.inicio_en) - now > cancellationWindow;
+    Date.parse(item.inicio_en) - now >= cancellationWindow;
 }
 
 function dateLabel(item: ClientAppointment) {
@@ -58,7 +57,15 @@ export function AppointmentGroup({ items, past, now, onCancel, onRepeat }: {
         <div className="mt-auto border-t border-admin-border pt-3">
           {past ? <button type="button" className="admin-action" onClick={() => onRepeat(item)}><RotateCcw aria-hidden="true" size={16} /> Volver a reservar</button>
             : canCancel(item, now) ? <button type="button" className="admin-action !text-admin-negative hover:!bg-admin-negative/10" onClick={() => onCancel(item)}><X aria-hidden="true" size={16} /> Cancelar cita</button>
-            : (item.estado === "pendiente" || item.estado === "confirmada") && <p className="text-sm text-admin-muted">La cancelación requiere más de 2 horas de anticipación.</p>}
+            : (item.estado === "pendiente" || item.estado === "confirmada") && <div className="space-y-2">
+              <span title={cancellationDeadlineError} className="inline-flex cursor-not-allowed">
+                <button type="button" disabled aria-describedby={`cancel-deadline-${item.id}`}
+                  className="admin-action pointer-events-none !bg-admin-text/10 !text-admin-muted !opacity-100">
+                  <X aria-hidden="true" size={16} /> Cancelar cita
+                </button>
+              </span>
+              <p id={`cancel-deadline-${item.id}`} className="text-sm text-admin-muted">{cancellationDeadlineError}</p>
+            </div>}
         </div>
       </motion.article>)}</div>}
   </section>;

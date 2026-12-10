@@ -10,6 +10,9 @@ import { publicQueueRouter } from "./routes/publicQueue.js";
 import { meRouter } from "./routes/me.js";
 import { operationsRouter } from "./routes/operations.js";
 import { uploadRouter, uploadsDirectory } from "./routes/upload.js";
+import { startAppointmentConfirmationJob } from "./jobs/appointmentConfirmation.js";
+import { startAppointmentNoShowJob } from "./jobs/appointmentNoShows.js";
+import { developmentOtpCode } from "./lib/otp.js";
 
 const app = express();
 app.use(express.json());
@@ -46,7 +49,11 @@ app.get("/health/db", async (_request, response) => {
 });
 
 if (process.env.NODE_ENV !== "test") app.listen(port, () => {
+  const testOtp = developmentOtpCode();
+  if (testOtp !== undefined) console.log(`[Desarrollo] TEST_OTP_CODE=${testOtp}`);
   console.log(`Servidor backend corriendo en el puerto ${port}`);
+  startAppointmentNoShowJob();
+  startAppointmentConfirmationJob();
 });
 
 export { app };

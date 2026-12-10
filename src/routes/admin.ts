@@ -1,5 +1,6 @@
 import { Router, type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express";
 import { pool } from "../config/db.js";
+import { cancellationDeadlineError } from "../lib/appointmentCancellation.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireRole } from "../middleware/rbac.js";
 import { emailPattern, phonePattern } from "../lib/otp.js";
@@ -11,11 +12,15 @@ const transitions: Record<string, string[]> = {
   en_atencion: ["cancelada"],
 };
 
+// La agenda y el resumen cuentan la confirmación del cliente con el mismo criterio.
+const awaitingConfirmation = `c.estado IN ('pendiente', 'confirmada')
+  AND c.estado_confirmacion = 'pendiente' AND c.inicio_en > statement_timestamp()`;
+
 adminRouter.get("/stats/today", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const result = await pool.query<{ total_citas_hoy: number; citas_pendientes: number; ingresos_estimados: string }>(
       `SELECT COUNT(*)::int AS total_citas_hoy,
-              COUNT(*) FILTER (WHERE c.estado = 'pendiente')::int AS citas_pendientes,
+              COUNT(*) FILTER (WHERE ${awaitingConfirmation})::int AS citas_pendientes,
               COALESCE(SUM(c.precio_aplicado) FILTER (WHERE c.estado <> 'cancelada'), 0)::numeric(12,2) AS ingresos_estimados
        FROM citas c
        JOIN sucursales suc ON suc.id = c.sucursal_id
@@ -34,7 +39,9 @@ adminRouter.get("/appointments/today", requireAuth, requireRole(["admin", "recep
     const result = await pool.query(
       `SELECT c.id, c.cliente_nombre, c.cliente_telefono,
               s.nombre AS servicio_nombre, p.nombre AS profesional_nombre,
-              c.inicio_en, c.fin_en, c.estado, c.precio_aplicado, suc.zona_horaria
+              c.inicio_en, c.fin_en, c.estado, c.estado_confirmacion, c.precio_aplicado, suc.zona_horaria,
+              (c.inicio_en AT TIME ZONE suc.zona_horaria)::date::text AS fecha_local,
+              (${awaitingConfirmation}) AS por_confirmar
        FROM citas c
        JOIN sucursales suc ON suc.id = c.sucursal_id
        JOIN servicios s ON s.id = c.servicio_id
@@ -190,7 +197,11 @@ adminRouter.patch("/appointments/:id/status", requireAuth, requireRole(["admin",
     if (nuevo_estado === "cancelada" && previous === "en_atencion" && !reason) {
       await client.query("ROLLBACK"); res.status(400).json({ error: "La cancelación en atención requiere motivo" }); return;
     }
-    await client.query("UPDATE citas SET estado = $1 WHERE id = $2", [nuevo_estado, id]);
+    const updated = await client.query(`UPDATE citas SET estado = $1 WHERE id = $2
+      AND ($1 <> 'cancelada' OR inicio_en >= clock_timestamp() + INTERVAL '2 hours')`, [nuevo_estado, id]);
+    if (!updated.rowCount) {
+      await client.query("ROLLBACK"); res.status(400).json({ error: cancellationDeadlineError }); return;
+    }
     await client.query(`INSERT INTO auditoria_citas (cita_id, actor_usuario_id, estado_anterior, estado_nuevo, motivo)
       VALUES ($1, $2, $3, $4, $5)`, [id, req.user!.id, previous, nuevo_estado, reason || null]);
     await client.query("COMMIT");

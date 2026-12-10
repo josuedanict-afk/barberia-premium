@@ -27,6 +27,7 @@ export default function BookingOtpDialog({ contact, busy, error, toast, onClose,
     className="admin-modal-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-md border border-gold/60 bg-[#2A2A2A] p-6 text-cream shadow-2xl backdrop:bg-carbon/85 sm:p-8">
     <h2 id="booking-otp-title" className="font-display text-4xl text-gold">Verifica tu contacto</h2>
     <p id="booking-otp-help" className="mt-2 break-words text-sm leading-relaxed text-cream/80">Ingresa el código de seis dígitos solicitado para <strong>{contact}</strong>. Vence en 10 minutos.</p>
+    {import.meta.env.DEV && <p className="mt-2 text-xs text-cream/75">Para pruebas, usa el código 000000</p>}
     <form onSubmit={submit} className="mt-5 space-y-4">
       <label className="block text-sm font-bold" htmlFor="booking-otp-code">Código de verificación</label>
       <input autoFocus id="booking-otp-code" type="text" inputMode="numeric" autoComplete="one-time-code" required maxLength={6} pattern="[0-9]{6}"

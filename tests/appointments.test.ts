@@ -17,6 +17,8 @@ let guestId: number;
 let completedId: number;
 let replacementId: number;
 let replacementClientId: number;
+let testOtpAppointmentId: number;
+let testOtpClientId: number;
 const otpContacts: string[] = [];
 
 async function issueCode(contact: string) {
@@ -59,12 +61,14 @@ describe("reservas transaccionales", () => {
     if (appointmentId) await pool.query("DELETE FROM citas WHERE id = $1", [appointmentId]);
     if (guestAppointmentId) await pool.query("DELETE FROM citas WHERE id = $1", [guestAppointmentId]);
     if (replacementId) await pool.query("DELETE FROM citas WHERE id = $1", [replacementId]);
+    if (testOtpAppointmentId) await pool.query("DELETE FROM citas WHERE id = $1", [testOtpAppointmentId]);
     if (completedId) await pool.query("DELETE FROM citas WHERE id = $1", [completedId]);
     if (professionalId) {
       await pool.query("DELETE FROM horarios_profesional WHERE profesional_id = $1", [professionalId]);
       await pool.query("DELETE FROM perfiles_profesional WHERE usuario_id = $1", [professionalId]);
     }
-    if (clientId || professionalId || guestId || replacementClientId) await pool.query("DELETE FROM usuarios WHERE id = ANY($1::int[])", [[clientId, professionalId, guestId, replacementClientId].filter(Boolean)]);
+    const users = [clientId, professionalId, guestId, replacementClientId, testOtpClientId].filter(Boolean);
+    if (users.length) await pool.query("DELETE FROM usuarios WHERE id = ANY($1::int[])", [users]);
     if (serviceId) await pool.query("DELETE FROM servicios WHERE id = $1", [serviceId]);
     if (branchId) await pool.query("DELETE FROM sucursales WHERE id = $1", [branchId]);
     await pool.end();
@@ -140,5 +144,33 @@ describe("reservas transaccionales", () => {
     expect(duplicate.status).toBe(409);
     const otp = await pool.query<{ usado: boolean }>("SELECT usado FROM otp_verificaciones WHERE contacto = $1", [otherPhone]);
     expect(otp.rows[0]?.usado).toBe(false);
+  });
+
+  it("permite reservar sin emitir un OTP mediante el código maestro solo en desarrollo", async () => {
+    const code = "000000";
+    const phone = `555${randomBytes(5).readUIntBE(0, 5)}`;
+    const book = () => request(app).post("/api/appointments").send({
+      service_id: serviceId, professional_id: professionalId, start_time: `${futureTuesday()}T11:40:00-04:00`,
+      client_name: "Invitado de prueba", client_phone: phone, otp_code: code,
+    });
+    vi.stubEnv("TEST_OTP_CODE", code);
+    vi.stubEnv("npm_lifecycle_event", "dev");
+    try {
+      vi.stubEnv("NODE_ENV", "production");
+      const rejected = await book();
+      expect(rejected.status).toBe(400);
+      expect(rejected.body.code).toBe("OTP_INVALID");
+
+      vi.stubEnv("npm_lifecycle_event", undefined);
+      vi.stubEnv("NODE_ENV", "development");
+      const booked = await book();
+      if (booked.status === 201) {
+        testOtpAppointmentId = booked.body.appointment.id;
+        testOtpClientId = booked.body.appointment.cliente_id;
+      }
+      expect(booked.status).toBe(201);
+      expect((await pool.query("SELECT 1 FROM otp_verificaciones WHERE contacto = $1", [phone])).rowCount).toBe(0);
+      expect((await book()).status).toBe(409);
+    } finally { vi.unstubAllEnvs(); }
   });
 });

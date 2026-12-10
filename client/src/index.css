@@ -13,7 +13,7 @@ body { margin: 0; min-width: 320px; }
 body:has(.landing-motion) { min-width: 0; }
 
 /* Los tokens son compartidos por la landing y las dos áreas privadas. */
-:is(.admin-shell, .client-shell, .landing-motion) {
+:is(.admin-shell, .client-shell, .landing-motion, .booking-shell) {
   color-scheme: dark;
   --color-bg: 26 26 26;
   --color-text: 245 240 232;
@@ -27,7 +27,7 @@ body:has(.landing-motion) { min-width: 0; }
   --shadow-admin: 0 8px 24px rgb(0 0 0 / .13);
 }
 
-:root.light :is(.admin-shell, .client-shell, .landing-motion) {
+:root.light :is(.admin-shell, .client-shell, .landing-motion), .booking-shell.light {
   color-scheme: light;
   --color-bg: 245 240 232;
   --color-text: 26 26 26;

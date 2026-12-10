@@ -44,5 +44,10 @@ describe("disponibilidad", () => {
     const response = await request(app).get("/api/availability").query({ service_id: serviceId, date, professional_id: professionalId });
     expect(response.status).toBe(200);
     expect(response.body).toEqual(["09:00", "10:20"]);
+    const grid = await request(app).get("/api/availability").query({
+      service_id: serviceId, date, professional_id: professionalId, include_scheduled: "true",
+    });
+    expect(grid.status).toBe(200);
+    expect(grid.body).toEqual({ available: ["09:00", "10:20"], scheduled: ["09:00", "09:40", "10:20"] });
   });
 });
