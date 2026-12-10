@@ -31,6 +31,7 @@ describe("estadísticas del panel", () => {
   });
 
   afterAll(async () => {
+    if (otherBranchId) await pool.query("DELETE FROM pagos WHERE sucursal_id = $1", [otherBranchId]);
     if (ids.length) await pool.query("DELETE FROM pagos WHERE cita_id = ANY($1::int[])", [ids]);
     if (ids.length) await pool.query("DELETE FROM citas WHERE id = ANY($1::int[])", [ids]);
     if (professionalId) await pool.query("DELETE FROM perfiles_profesional WHERE usuario_id = $1", [professionalId]);
@@ -63,5 +64,60 @@ describe("estadísticas del panel", () => {
     const payment = await pool.query<{ metodo: string; monto: string; propina: string }>("SELECT metodo, monto, propina FROM pagos WHERE cita_id = $1", [appointmentId]);
     expect(payment.rows).toEqual([{ metodo: "transferencia", monto: "30.00", propina: "1.25" }]);
     expect((await request(app).post(`/api/admin/appointments/${appointmentId}/pay`).set("Authorization", `Bearer ${token}`).send({ metodo_pago: "transferencia", propina: 0 })).status).toBe(400);
+  });
+
+  it("devuelve perfil, citas pasadas y futuras y pagos de la sucursal", async () => {
+    const headers = { Authorization: `Bearer ${token}` };
+    const future = await pool.query<{ id: number }>(`INSERT INTO citas
+      (sucursal_id, cliente_nombre, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado)
+      VALUES ($1, 'Futura', $2, $3, NOW() + INTERVAL '2 days', NOW() + INTERVAL '2 days 30 minutes', 'pendiente', 20, 30, 45),
+             ($4, 'Otra sucursal', $2, $3, NOW() + INTERVAL '2 days', NOW() + INTERVAL '2 days 30 minutes', 'pendiente', 20, 30, 45)
+      RETURNING id`, [branchId, professionalId, serviceId, otherBranchId]);
+    ids.push(...future.rows.map(row => row.id));
+    await pool.query("INSERT INTO pagos (sucursal_id, monto, metodo) VALUES ($1, 999, 'efectivo')", [otherBranchId]);
+    const profile = await request(app).get("/api/admin/profile").set(headers);
+    expect(profile.status).toBe(200);
+    expect(profile.body.user).toMatchObject({ nombre: "Recepción", rol: "recepcion", sucursal: `Stats ${suffix}` });
+    const agenda = await request(app).get("/api/admin/appointments/today").set(headers);
+    expect(agenda.status).toBe(200);
+    expect(agenda.body.appointments.map((row: { id: number }) => row.id)).toEqual([ids[3], ...ids.slice(0, 3), ids[4]]);
+    const payments = await request(app).get("/api/admin/payments").set(headers);
+    expect(payments.status).toBe(200);
+    expect(payments.body.payments).toHaveLength(1);
+    expect(payments.body.payments[0]).toMatchObject({ cliente: "Prueba", servicio: "Corte", metodo: "transferencia", monto: "30.00", propina: "1.25" });
+    expect((await request(app).get("/api/admin/payments").set("Authorization", `Bearer ${clientToken}`)).status).toBe(403);
+  });
+
+  it("distingue una sesión de staff válida, una vencida y un rol sin acceso al panel", async () => {
+    const path = "/api/admin/profile";
+    const expired = jwt.sign({ rol: "recepcion" }, process.env.JWT_SECRET!, { subject: String(staffId), expiresIn: -60 });
+    const invalidId = jwt.sign({ rol: "recepcion" }, process.env.JWT_SECRET!, { subject: "2147483648" });
+    expect((await request(app).get(path)).status).toBe(401);
+    expect((await request(app).get(path).set("Authorization", `Basic ${token}`)).status).toBe(401);
+    expect((await request(app).get(path).set("Authorization", `Bearer ${invalidId}`)).status).toBe(401);
+    expect((await request(app).get(path).set("Authorization", `Bearer ${expired}`)).status).toBe(401);
+    expect((await request(app).get(path).set("Authorization", `Bearer ${clientToken}`)).status).toBe(403);
+    const valid = await request(app).get(path).set("Authorization", `bearer  ${token}`);
+    expect(valid.status).toBe(200);
+    expect(valid.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("edita los contactos del staff autenticado y protege cuentas ajenas", async () => {
+    const path = "/api/admin/profile";
+    const occupied = `cliente-${suffix}@example.test`;
+    await pool.query("UPDATE usuarios SET email = $1 WHERE id = $2", [occupied, clientId]);
+    const input = { nombre: " Staff Actualizado ", email: `STAFF-${suffix}@example.test`, telefono: "+58 412 " + String(parseInt(suffix.slice(0, 6), 16) % 10_000_000).padStart(7, "0"), id: clientId };
+    const save = (changes: object) => request(app).put(path).set("Authorization", `Bearer ${token}`).send({ ...input, ...changes });
+    expect((await request(app).put(path).send(input)).status).toBe(401);
+    expect((await request(app).put(path).set("Authorization", `Bearer ${clientToken}`).send(input)).status).toBe(403);
+    expect((await save({ telefono: "()" })).status).toBe(400);
+    expect((await save({ email: occupied })).status).toBe(409);
+    const updated = await save({});
+    expect(updated.status).toBe(200);
+    expect(updated.body.user).toMatchObject({ nombre: "Staff Actualizado", email: input.email.toLowerCase(), telefono: input.telefono, rol: "recepcion" });
+    const profile = await request(app).get(path).set("Authorization", `Bearer ${token}`);
+    expect(profile.body.user).toEqual(updated.body.user);
+    const client = await pool.query("SELECT email FROM usuarios WHERE id = $1", [clientId]);
+    expect(client.rows[0]?.email).toBe(occupied);
   });
 });

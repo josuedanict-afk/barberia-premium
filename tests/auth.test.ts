@@ -1,6 +1,7 @@
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { randomBytes } from "node:crypto";
+import bcrypt from "bcrypt";
 import { app } from "../src/index.js";
 import { pool } from "../src/config/db.js";
 
@@ -9,11 +10,13 @@ const password = "PruebaSegura123";
 const phone = `555${randomBytes(5).readUIntBE(0, 5)}`;
 let userId: number;
 let token: string;
+let staffId: number;
 
 describe("autenticación", () => {
   beforeAll(() => { process.env.JWT_SECRET ??= randomBytes(32).toString("hex"); });
   afterAll(async () => {
     if (userId) await pool.query("DELETE FROM usuarios WHERE id = $1", [userId]);
+    if (staffId) await pool.query("DELETE FROM usuarios WHERE id = $1", [staffId]);
     await pool.end();
   });
 
@@ -68,5 +71,31 @@ describe("autenticación", () => {
   it("impide registrar un admin sin autorización", async () => {
     const response = await request(app).post("/api/auth/register").send({ nombre: "No Admin", email: `admin-${email}`, password, rol: "admin" });
     expect(response.status).toBe(401);
+  });
+
+  it("mantiene la sesión de staff después de una hora y revoca solo la sesión cerrada", async () => {
+    const staffEmail = `staff-${email}`;
+    const hash = await bcrypt.hash(password, 4);
+    const created = await pool.query<{ id: number }>(
+      "INSERT INTO usuarios (nombre, email, password_hash, rol) VALUES ('Staff de prueba', $1, $2, 'admin') RETURNING id", [staffEmail, hash]);
+    staffId = created.rows[0].id;
+    const first = await request(app).post("/api/auth/login").send({ email: staffEmail, password });
+    const second = await request(app).post("/api/auth/login").send({ email: staffEmail, password });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.body.token).toMatch(/^staff\.[a-f0-9]{64}$/);
+    expect(first.body.token).not.toBe(second.body.token);
+
+    // Se simula un regreso al panel después de la caducidad anterior.
+    await pool.query("UPDATE sesiones_staff SET creado_en = NOW() - INTERVAL '2 days' WHERE usuario_id = $1", [staffId]);
+    const profile = (credential: string) => request(app).get("/api/admin/profile").set("Authorization", `Bearer ${credential}`);
+    expect((await profile(first.body.token)).status).toBe(200);
+    const logout = (credential: string) => request(app).post("/api/auth/staff/logout").set("Authorization", `Bearer ${credential}`);
+    expect((await logout(token)).status).toBe(403);
+    expect((await logout(first.body.token)).status).toBe(204);
+    expect((await profile(first.body.token)).status).toBe(401);
+    expect((await profile(second.body.token)).status).toBe(200);
+    await pool.query("UPDATE usuarios SET activo = FALSE WHERE id = $1", [staffId]);
+    expect((await profile(second.body.token)).status).toBe(401);
   });
 });

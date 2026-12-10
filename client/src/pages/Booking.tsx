@@ -1,23 +1,28 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { gsap } from "gsap";
 import BookingCalendar from "../components/BookingCalendar";
+import BookingOtpDialog from "../components/BookingOtpDialog";
 import { BarberChoices, ServiceChoices, SlotChoices, type Service, type Professional } from "../components/BookingChoices";
 import { caracasToday, confirmationDate, dateLabel, startIso, time12 } from "../lib/bookingDate";
 
 type Appointment = { id: number; profesional_id: number; inicio_en: string };
 type LoadState = "loading" | "ready" | "error";
-type Props = { onExit: () => void };
+export type BookingSelection = { service: Service; professional?: Professional };
+type Props = { onExit: () => void; preselectToday?: boolean; selection?: BookingSelection; notice?: string; exitLabel?: string };
+type ClientProfile = { nombre: string; rol: string };
 const primary = "rounded-[4px] bg-gold px-6 py-3 font-bold text-carbon hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-opacity disabled:cursor-not-allowed disabled:opacity-50";
 const phonePattern = /^\+?[0-9 ()-]{7,30}$/;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function Booking({ onExit }: Props) {
-  const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+function Booking({ onExit, preselectToday = false, selection, notice, exitLabel = "Volver al inicio" }: Props) {
+  // Una cita anterior solo aporta opciones del catálogo vigente, nunca su precio ni horario.
+  const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(() => selection?.professional ? 3 : selection ? 2 : 1);
   const [services, setServices] = useState<Service[]>([]);
-  const [professionals, setProfessionals] = useState<Professional[]>([]);
-  const [service, setService] = useState<Service | null>(null);
-  const [professional, setProfessional] = useState<Professional | null | undefined>(undefined);
-  const [date, setDate] = useState("");
+  const [professionals, setProfessionals] = useState<Professional[]>(() => selection?.professional ? [selection.professional] : []);
+  const [service, setService] = useState<Service | null>(selection?.service ?? null);
+  const [professional, setProfessional] = useState<Professional | null | undefined>(selection?.professional);
+  // La reserva para hoy parte del día de Caracas y permite cambiarlo en el calendario.
+  const [date, setDate] = useState(() => preselectToday ? caracasToday() : "");
   const [time, setTime] = useState("");
   const [slots, setSlots] = useState<string[]>([]);
   const [name, setName] = useState("");
@@ -34,11 +39,53 @@ function Booking({ onExit }: Props) {
   const [leaving, setLeaving] = useState(false);
   const [phoneTouched, setPhoneTouched] = useState(false);
   const [emailTouched, setEmailTouched] = useState(false);
+  const [clientToken, setClientToken] = useState(() => localStorage.getItem("client_token") ?? "");
+  const [clientProfile, setClientProfile] = useState<ClientProfile | null>(null);
+  const [profileError, setProfileError] = useState("");
+  const [profileRetry, setProfileRetry] = useState(0);
+  const [otpOpen, setOtpOpen] = useState(false);
+  const [otpRequest, setOtpRequest] = useState<{ contact: string; expiresAt: number } | null>(null);
+  const [toast, setToast] = useState("");
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const exitTween = useRef<gsap.core.Tween | null>(null);
-  const phoneValid = phonePattern.test(phone.trim()) && /\d/.test(phone);
+  const phoneValid = phonePattern.test(phone.trim()) && phone.replace(/\D/g, "").length >= 7;
   const emailValid = !email.trim() || emailPattern.test(email.trim());
+  const guestValid = Boolean(name.trim()) && phoneValid && emailValid;
+  const contact = email.trim().toLowerCase() || phone.trim();
+
+  useEffect(() => {
+    if (!clientToken) return;
+    const controller = new AbortController();
+    // El nombre visible se obtiene de la sesión validada, igual que el de la cita.
+    fetch("/api/auth/me", { headers: { Authorization: `Bearer ${clientToken}` }, signal: controller.signal })
+      .then(async response => {
+        if (controller.signal.aborted) return;
+        if (response.status === 401 || response.status === 403) { forgetClient(clientToken); return; }
+        if (!response.ok) throw new Error("No pudimos comprobar tu sesión.");
+        const data = await response.json() as { user: ClientProfile };
+        if (controller.signal.aborted) return;
+        if (data.user.rol !== "cliente") { forgetClient(clientToken); return; }
+        setClientProfile(data.user);
+      }).catch(() => {
+        if (!controller.signal.aborted) setProfileError("No pudimos comprobar tu sesión. Inténtalo de nuevo.");
+      });
+    return () => controller.abort();
+  }, [clientToken, profileRetry]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(""), 4000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  function forgetClient(currentToken: string) {
+    if (localStorage.getItem("client_token") === currentToken) localStorage.removeItem("client_token");
+    setClientToken("");
+    setClientProfile(null);
+    setProfileError("");
+    setError("Tu sesión de cliente ya no está disponible. Puedes continuar como invitado.");
+  }
 
   useLayoutEffect(() => {
     const motion = gsap.matchMedia();
@@ -110,23 +157,58 @@ function Booking({ onExit }: Props) {
     setError("");
     if (step === 1) onExit();
     else if (step === 2) changeStep(1, () => { setProfessional(undefined); setCatalogState("loading"); });
-    else if (step === 3) changeStep(2, () => { setDate(""); setTime(""); setCatalogState("loading"); });
+    else if (step === 3) changeStep(2, () => { setDate(preselectToday ? caracasToday() : ""); setTime(""); setCatalogState("loading"); });
     else if (step === 4) changeStep(3);
     else changeStep(4, () => setAvailabilityState("loading"));
   }
 
-  async function confirm(event: FormEvent<HTMLFormElement>) {
+  async function sendOtp() {
+    if (submitting || !guestValid || clientToken) return;
+    setSubmitting(true);
+    setError("");
+    setToast("");
+    try {
+      const response = await fetch("/api/auth/send-otp", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contacto: contact }),
+      });
+      const data = await response.json() as { error?: string; expires_in?: number };
+      if (!response.ok) throw new Error(data.error ?? "No se pudo solicitar el código.");
+      setOtpRequest({ contact, expiresAt: Date.now() + (data.expires_in ?? 600) * 1000 });
+      setOtpOpen(true);
+      setToast("Código de verificación enviado.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No pudimos solicitar el código.");
+    } finally { setSubmitting(false); }
+  }
+
+  function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!service || professional === undefined || !date || !time || !name.trim() || !phoneValid || !emailValid || submitting) return;
+    if (submitting) return;
+    if (clientProfile) { void createAppointment(); return; }
+    if (clientToken || !guestValid) return;
+    if (otpRequest?.contact === contact && otpRequest.expiresAt > Date.now()) {
+      setError("");
+      setOtpOpen(true);
+    } else void sendOtp();
+  }
+
+  async function createAppointment(otpCode?: string) {
+    if (!service || professional === undefined || !date || !time || submitting || (!clientProfile && (!guestValid || !otpCode))) return;
     setSubmitting(true); setError("");
     try {
       const response = await fetch("/api/appointments", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ service_id: service.id, professional_id: professional?.id ?? null, start_time: startIso(date, time), client_name: name.trim(), client_phone: phone.trim(), client_email: email.trim() || null, consentimiento_recordatorio: reminderConsent }),
+        method: "POST", headers: { "Content-Type": "application/json", ...(clientProfile ? { Authorization: `Bearer ${clientToken}` } : {}) },
+        body: JSON.stringify({
+          service_id: service.id, professional_id: professional?.id ?? null, start_time: startIso(date, time),
+          consentimiento_recordatorio: reminderConsent,
+          ...(clientProfile ? {} : { client_name: name.trim(), client_phone: phone.trim(), client_email: email.trim() || null, otp_code: otpCode }),
+        }),
       });
+      if (response.status === 401 && clientProfile) { forgetClient(clientToken); return; }
       if (response.status === 409) {
         const body: { error?: string } = await response.json().catch(() => ({}));
         if (body.error === "Horario ya no disponible") {
+          setOtpOpen(false);
           changeStep(4, () => {
             setTime("");
             setAvailabilityState("loading");
@@ -141,7 +223,9 @@ function Booking({ onExit }: Props) {
         throw new Error(message);
       }
       const data: { appointment: Appointment } = await response.json();
+      setOtpOpen(false);
       setAppointment(data.appointment);
+      setToast("Cita creada correctamente.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "No pudimos confirmar tu cita. Inténtalo de nuevo.");
     } finally { setSubmitting(false); }
@@ -149,6 +233,7 @@ function Booking({ onExit }: Props) {
 
   if (appointment) return (
     <main className="max-w-4xl mx-auto px-4 py-12 flex min-h-screen items-center justify-center font-sans text-cream">
+      {toast && <p role="status" className="admin-toast fixed right-4 top-4 z-50 rounded border border-gold/40 bg-carbon px-5 py-3 text-gold shadow-xl">{toast}</p>}
       <section className="w-full max-w-xl rounded-[4px] border border-gold/40 bg-cream/5 p-7 text-center sm:p-10" aria-labelledby="success-title">
         <p className="text-sm font-bold uppercase tracking-[0.3em] text-gold">Cita registrada</p>
         <h1 id="success-title" ref={heading} tabIndex={-1} className="mt-4 font-display text-6xl text-gold">¡TE ESPERAMOS!</h1>
@@ -160,7 +245,7 @@ function Booking({ onExit }: Props) {
           <div><dt className="text-sm text-cream/65">Número de cita</dt><dd>#{appointment.id}</dd></div>
         </dl>
         <p className="mt-7 text-sm leading-relaxed text-cream/70">Si necesitas cancelar, hazlo con 2 horas de anticipación. Tienes 10 minutos de cortesía al llegar.</p>
-        <button type="button" onClick={onExit} className={primary + " mt-8"}>Volver al inicio</button>
+        <button type="button" onClick={onExit} className={primary + " mt-8"}>{exitLabel}</button>
       </section>
     </main>
   );
@@ -172,7 +257,7 @@ function Booking({ onExit }: Props) {
         <header>
           <div className="flex items-center justify-between gap-4">
             <button type="button" disabled={submitting} onClick={onExit} className="font-display text-2xl tracking-wider text-gold">Barbería Premium</button>
-            <button type="button" disabled={leaving || submitting} onClick={goBack} className="rounded border border-gold/50 px-4 py-2 text-sm hover:border-gold">{step === 1 ? "Volver al inicio" : "Volver atrás"}</button>
+            <button type="button" disabled={leaving || submitting} onClick={goBack} className="rounded border border-gold/50 px-4 py-2 text-sm hover:border-gold">{step === 1 ? exitLabel : "Volver atrás"}</button>
           </div>
           <div className="mt-5 h-1 overflow-hidden rounded bg-cream/15" role="progressbar" aria-label="Progreso de la reserva" aria-valuenow={step} aria-valuemin={0} aria-valuemax={5} aria-valuetext={`Paso ${step} de 5`}>
             <div className="h-full origin-left bg-gold motion-safe:transition-transform motion-safe:duration-500" style={{ transform: `scaleX(${step / 5})` }} />
@@ -183,13 +268,14 @@ function Booking({ onExit }: Props) {
             <p className="text-xs font-bold uppercase tracking-[0.25em] text-gold">Reserva · Paso {step} de 5</p>
             <h1 id="booking-title" tabIndex={-1} ref={heading} className="mt-2 font-display text-5xl leading-none text-cream outline-none sm:text-7xl">{titles[step]}</h1>
             {step > 1 && <p className="mt-3 text-cream/75">{service?.nombre}{step > 2 && " · " + (professional?.nombre ?? "Cualquiera disponible")}</p>}
+            {notice && step <= 2 && <p role="status" className="mt-4 text-sm text-gold">{notice}</p>}
           </div>
           {step <= 2 && catalogState === "loading" && <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Cargando opciones">{[1, 2, 3].map((item) => <div key={item} className="h-44 rounded-[4px] border border-gold/15 bg-cream/5 p-6"><div className="h-7 w-2/3 rounded bg-cream/10 motion-safe:animate-pulse" /><div className="mt-6 h-4 w-1/2 rounded bg-cream/10 motion-safe:animate-pulse" /></div>)}</div>}
           {step <= 2 && catalogState === "error" && <div role="alert" className="rounded-[4px] border border-gold/40 p-6"><p>No pudimos cargar las opciones.</p><button type="button" onClick={() => { setCatalogState("loading"); setCatalogRetry((value) => value + 1); }} className={primary + " mt-4"}>Reintentar</button></div>}
           {step === 1 && catalogState === "ready" && (services.length
             ? <ServiceChoices services={services} selected={service?.id} choose={item => {
                 setService(item);
-                changeStep(2, () => { setProfessional(undefined); setDate(""); setTime(""); setCatalogState("loading"); });
+                changeStep(2, () => { setProfessional(undefined); setDate(preselectToday ? caracasToday() : ""); setTime(""); setCatalogState("loading"); });
               }} />
             : <p className="text-center">No hay servicios disponibles por ahora.</p>)}
           {step === 2 && catalogState === "ready" && <BarberChoices
@@ -211,9 +297,15 @@ function Booking({ onExit }: Props) {
               : <div className="text-center"><p>No quedan horarios libres para esta fecha.</p>
                   <button type="button" className={primary + " mt-4"} onClick={goBack}>Elegir otro día</button></div>)}
           </>}
-          {step === 5 && <form onSubmit={confirm} className="mx-auto max-w-xl space-y-5"><p className="rounded-[4px] border border-gold/30 bg-whiskey/20 p-4">{service?.nombre} · {professional?.nombre ?? "Cualquiera disponible"} · {dateLabel(date)} · {time12(time)} (Caracas)</p><div><label htmlFor="client-name" className="mb-2 block font-bold text-gold">Nombre completo *</label><input id="client-name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className="w-full rounded-[4px] border border-gold/60 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold" /></div><div><label htmlFor="client-phone" className="mb-2 block font-bold text-gold">Teléfono *</label><input id="client-phone" required type="tel" minLength={7} maxLength={30} value={phone} onFocus={() => setPhoneTouched(true)} onChange={(event) => setPhone(event.target.value)} aria-invalid={phoneTouched && !phoneValid} aria-describedby="phone-help" className={`w-full rounded-[4px] border-2 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold ${!phoneTouched ? "border-gold/60" : phoneValid ? "border-emerald-600" : "border-[#C1292E]"}`} /><p id="phone-help" className={`mt-1 text-xs ${phoneTouched && !phoneValid ? "text-[#F07A7D]" : "text-cream/60"}`}>{phoneTouched ? phoneValid ? "Teléfono válido." : "Introduce un teléfono válido de 7 a 30 caracteres." : "Incluye el código de área."}</p></div><div><label htmlFor="client-email" className="mb-2 block font-bold text-gold">Email (opcional)</label><input id="client-email" type="email" maxLength={160} value={email} onFocus={() => setEmailTouched(true)} onChange={(event) => setEmail(event.target.value)} aria-invalid={emailTouched && !emailValid} aria-describedby="email-help" className={`w-full rounded-[4px] border-2 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold ${!emailTouched ? "border-gold/60" : emailValid ? "border-emerald-600" : "border-[#C1292E]"}`} /><p id="email-help" className={`mt-1 text-xs ${emailTouched && !emailValid ? "text-[#F07A7D]" : "text-cream/60"}`}>{emailTouched ? emailValid ? "Email válido." : "Introduce un email válido." : "Opcional para tu reserva."}</p></div><label className="flex items-start gap-3 text-sm text-cream"><input type="checkbox" checked={reminderConsent} onChange={(event) => setReminderConsent(event.target.checked)} className="mt-1 accent-[#C9A96E]" />Acepto recibir un recordatorio de esta cita por email o WhatsApp, si el canal está disponible.</label>{error && <p role="alert" className="rounded-[4px] border border-gold/50 p-4">{error}</p>}<button type="submit" disabled={submitting || !name.trim() || !phoneValid || !emailValid} className={primary}>{submitting ? "Confirmando…" : "Confirmar Cita"}</button></form>}
+          {step === 5 && <form onSubmit={confirm} className="mx-auto max-w-xl space-y-5"><p className="rounded-[4px] border border-gold/30 bg-whiskey/20 p-4">{service?.nombre} · {professional?.nombre ?? "Cualquiera disponible"} · {dateLabel(date)} · {time12(time)} (Caracas)</p>{clientProfile ? <p className="border-l-2 border-gold bg-cream/5 px-4 py-3 text-cream/85">Reservando como <strong className="text-gold">{clientProfile.nombre}</strong></p>
+            : clientToken ? <div className="space-y-2"><p role={profileError ? "alert" : "status"}>{profileError || "Validando tu cuenta…"}</p>
+              {profileError && <button type="button" className="text-gold underline" onClick={() => { setProfileError(""); setProfileRetry(value => value + 1); }}>Reintentar</button>}
+            </div> : <fieldset disabled={submitting || otpOpen} className="space-y-5"><div><label htmlFor="client-name" className="mb-2 block font-bold text-gold">Nombre completo *</label><input id="client-name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className="w-full rounded-[4px] border border-gold/60 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold" /></div><div><label htmlFor="client-phone" className="mb-2 block font-bold text-gold">Teléfono *</label><input id="client-phone" required type="tel" minLength={7} maxLength={30} value={phone} onFocus={() => setPhoneTouched(true)} onChange={(event) => setPhone(event.target.value)} aria-invalid={phoneTouched && !phoneValid} aria-describedby="phone-help" className={`w-full rounded-[4px] border-2 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold ${!phoneTouched ? "border-gold/60" : phoneValid ? "border-emerald-600" : "border-[#C1292E]"}`} /><p id="phone-help" className={`mt-1 text-xs ${phoneTouched && !phoneValid ? "text-[#F07A7D]" : "text-cream/60"}`}>{phoneTouched ? phoneValid ? "Teléfono válido." : "Introduce un teléfono válido de 7 a 30 caracteres." : "Incluye el código de área."}</p></div><div><label htmlFor="client-email" className="mb-2 block font-bold text-gold">Email (opcional)</label><input id="client-email" type="email" maxLength={160} value={email} onFocus={() => setEmailTouched(true)} onChange={(event) => setEmail(event.target.value)} aria-invalid={emailTouched && !emailValid} aria-describedby="email-help" className={`w-full rounded-[4px] border-2 bg-cream px-4 py-3 text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold ${!emailTouched ? "border-gold/60" : emailValid ? "border-emerald-600" : "border-[#C1292E]"}`} /><p id="email-help" className={`mt-1 text-xs ${emailTouched && !emailValid ? "text-[#F07A7D]" : "text-cream/60"}`}>{emailTouched ? emailValid ? "Email válido." : "Introduce un email válido." : "Opcional para tu reserva."}</p></div></fieldset>}<label className="flex items-start gap-3 text-sm text-cream"><input type="checkbox" checked={reminderConsent} onChange={(event) => setReminderConsent(event.target.checked)} className="mt-1 accent-[#C9A96E]" />Acepto recibir un recordatorio de esta cita por email o WhatsApp, si el canal está disponible.</label>{error && !otpOpen && <p role="alert" className="rounded-[4px] border border-gold/50 p-4">{error}</p>}<button type="submit" disabled={submitting || (clientToken ? !clientProfile : !guestValid)} className={primary}>{submitting ? "Confirmando…" : "Confirmar Cita"}</button></form>}
         </section>
       </div>
+      {otpOpen && <BookingOtpDialog contact={contact} busy={submitting} error={error} toast={toast}
+        onClose={() => { setOtpOpen(false); setError(""); }}
+        onResend={() => void sendOtp()} onConfirm={code => void createAppointment(code)} />}
     </main>
   );
 }

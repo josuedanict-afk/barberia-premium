@@ -231,3 +231,63 @@
 - Los títulos en Bebas Neue tienen espaciado adaptable y bajadas en Lato. En La Experiencia, el texto y la fotografía se revelan al entrar en pantalla. Los retratos del equipo muestran biografía y especialidades con puntero o foco, y directamente en pantallas táctiles. La galería conserva su cuadrícula y utiliza fotografías 4:5 con pies en Lato de peso 300.
 - Se ajustó la respuesta de la rueda en Lenis, manteniendo el desplazamiento táctil nativo y un solo ciclo de animación con GSAP. El botón Volver arriba usa la instancia existente desde los 400 px. Con movimiento reducido el contenido se muestra directamente y el retorno es inmediato.
 - `npm run build` en `client/` correcto. Se revisaron las clases Tailwind compiladas. En Brave a 1280 px se comprobaron el hover, el subrayado persistente, la posición del ancla bajo el navbar, el revelado de Experiencia, la biografía y la proporción 4:5. A 320 px se verificaron los enlaces sin desbordamiento horizontal, la lectura táctil de la biografía y el retorno inmediato con movimiento reducido.
+
+## Ticket 36: identidad editorial e interacciones de la landing
+
+- El logo combina tijeras doradas en SVG y Bebas Neue. El navbar se superpone al Hero y desde los 50 px muestra fondo carbón translúcido, desenfoque, borde y sombra con transición de 300 ms. Los enlaces subrayan en dorado desde el centro al pasar el puntero o al recibir foco.
+- La landing incorpora grano SVG fijo al 3 %, títulos más espaciados y secciones con mayor margen vertical. «La Experiencia» muestra un comparador con control de rango y dos retratos locales de demostración generados con ImageGen. Las imágenes usan carga diferida.
+- «Ver disponibilidad para hoy» preselecciona el día de Caracas en el calendario del flujo de reserva. El usuario puede elegir otro día y la disponibilidad se consulta en el servidor.
+- Los testimonios de muestra se desplazan en bucle y se pueden pausar con el puntero o con un botón. Con movimiento reducido se muestran en cuadrícula. Lenis sigue sincronizado con GSAP, recalcula las dimensiones al cargar imágenes y controla el regreso al inicio. «Volver arriba» aparece a partir de 400 px con una transición de 300 ms.
+- `npm run build` en `client/` correcto con TypeScript estricto. Brave headless verificó los umbrales del navbar y del botón, el regreso al inicio con Lenis y con movimiento reducido, el rango por teclado, la carga de los dos JPG, la pausa de testimonios y la preselección del calendario con datos simulados y navegador en la zona Asia/Tokyo.
+
+## Ticket 37: sesión de staff, reservas verificadas y panel de gestión
+
+- Los accesos de staff guardan `staff_token` en `localStorage`. Al abrir `/admin`, la API valida la sesión y devuelve el perfil con la sucursal. También se recuperan las sesiones válidas del almacenamiento anterior.
+- `GET /api/admin/appointments/today` devuelve citas pasadas y futuras de la sucursal. La agenda muestra fecha y hora locales y permite filtrar por cliente y rango de fechas. El resumen de hoy conserva su cálculo diario.
+- El panel incorpora Agenda, Finanzas / Cobros, Bloqueos, Caja y Perfil. El historial de cobros incluye pagos de la sucursal con cliente, servicio, fecha, método, monto y propina. Administración y recepción pueden consultarlo.
+- El paso final de la reserva muestra «Reservando como» para clientes con sesión validada. La API vincula la cita a la cuenta y toma de ella los datos de contacto.
+- La migración `016_otp_verificaciones.sql` crea el registro de OTP. El código de seis dígitos caduca a los 10 minutos, admite cinco intentos y se consume en la misma transacción que crea la cita. Se exige un minuto entre emisiones para un mismo contacto. El modal de invitado muestra avisos al solicitar el código y al crear la cita.
+- El canal de entrega de este ticket es la consola de pruebas del backend. En producción, la emisión requiere integrar un proveedor de correo o SMS.
+- Migración aplicada en PostgreSQL local. Builds de raíz y `client/` correctos. `npm test`: 21 pruebas aprobadas. En Brave headless con el backend y la base locales se comprobó la persistencia al recargar `/admin`, el filtro de fechas, las cinco vistas, el rechazo de OTP incorrecto, la reserva con el código de consola y la reserva autenticada. Se retiraron los registros temporales.
+
+## Bugfix: validación de sesión en administración
+
+- El proceso anterior del puerto 3000 devolvía `404 Cannot GET /api/admin/profile`. Se reinició el backend local con la compilación actual y la ruta respondió `200` con JWT de staff y `401` sin credenciales. El middleware valida el esquema Bearer, el JWT y el usuario activo. La ruta devuelve los errores internos en JSON.
+- El panel elimina el token de staff y vuelve al formulario ante `401` o `403`. Los fallos de servidor o de red conservan el token para reintentar. La consola registra ruta, estado y respuesta sin incluir el encabezado de autorización. El aviso de inicio aparece tras validar el perfil.
+- Builds de raíz y `client/` correctos. `npm test`: 22 pruebas aprobadas. Brave headless confirmó el almacenamiento del token antes de redirigir, el regreso al inicio de sesión ante `401` y `403`, y la recuperación al reintentar tras simular `500` y una desconexión.
+
+## Ticket 38: tema, perfil y punto de venta del panel
+
+- El panel usa colores semánticos para tema claro y oscuro. La elección se aplica a la clase de `<html>` y se conserva en `localStorage`. Lucide aporta los iconos y Framer Motion anima el cambio de vista y la entrada de tarjetas con la preferencia de movimiento reducido. El panel se descarga al acceder a `/admin`.
+- Perfil muestra un avatar de iniciales y permite cambiar nombre, correo y teléfono con avisos de resultado. `PUT /api/admin/profile` valida los datos, limita la actualización al usuario autenticado y rechaza contactos asociados a otras cuentas.
+- Caja muestra ingresos, efectivo esperado y diferencia respecto al efectivo contado, con indicador de faltante o sobrante. Finanzas imprime tickets de venta y Caja imprime cierres registrados. La vista de impresión oculta el panel y muestra solo el comprobante seleccionado.
+- Agenda incorpora esqueletos de carga, énfasis dorado al pasar el puntero y estados legibles en ambos temas. Bloqueos usa un calendario de rango con horas de la sucursal y confirma el retiro antes de enviarlo a la API.
+- Builds de raíz y `client/` correctos. `npm test`: 23 pruebas aprobadas. Brave headless verificó clases de tema, persistencia tras recargar, vista a 390 px, edición de perfil, cálculo y cierre de caja, impresión aislada y creación y retiro de bloqueos. Las pruebas usaron registros temporales de PostgreSQL local. Se reinició el backend del puerto 3000 para habilitar el nuevo endpoint.
+
+## Ticket 39: portal del cliente, pasaporte editable y reserva repetida
+
+- El portal comparte el tema claro y oscuro del panel. Las pestañas Mis citas, Pasaporte de estilo y Mi perfil admiten navegación por teclado. Lucide y Framer Motion se usan en los controles y las transiciones, con soporte para movimiento reducido.
+- `GET /api/me/profile` carga el perfil autenticado y `PUT /api/me/profile` actualiza solo los campos enviados. Mi perfil edita nombre, teléfono y fecha de nacimiento y muestra el correo en solo lectura. El pasaporte guarda la preferencia de barbero y el campo existente de alergias y notas. Conserva los consentimientos ya registrados.
+- Mis citas distingue próximas citas e historial, muestra esqueletos de carga y confirma la cancelación. El servidor mantiene la ventana de más de dos horas. «Volver a reservar» comprueba el catálogo vigente y salta a la fecha si el servicio y el profesional siguen disponibles.
+- Builds de raíz y `client/` correctos. `npm test`: 25 pruebas aprobadas. Brave headless verificó a 390 px el tema tras recargar, la navegación por teclado, ambos formularios, la cancelación y una reserva repetida con el precio vigente. También verificó el regreso al paso correspondiente cuando se retira el barbero o el servicio. Se retiraron los registros de prueba y se reinició el backend local del puerto 3000.
+
+## Ticket 40: avatares, tema público y recarga en desarrollo
+
+- La migración `017_avatar_usuarios.sql` añade `avatar_url` a usuarios. `POST /api/upload/avatar` requiere JWT, valida JPG, PNG y WebP hasta 4 MB y normaliza la imagen a WebP sin metadatos. Los perfiles muestran la foto guardada y permiten previsualizar una nueva antes de subirla. Express sirve los archivos de `public/uploads` y elimina la foto anterior cuando se reemplaza.
+- La landing comparte el selector Sol/Luna y la preferencia persistente con ambos portales. Las secciones, el Hero y los formularios adoptan colores semánticos, con contraste propio para el texto sobre fotografías.
+- El acceso de staff guarda el token antes de redirigir y valida en `GET /api/admin/profile`. El panel borra el token y vuelve al login ante `401` o `403`. La agenda y Mis citas consultan datos al recuperar el foco. «Volver a la barbería» conserva la sesión de cliente.
+- `npm run dev` ejecuta `tsx watch src/index.ts` y Vite usa polling en Windows con proxy para `/api` y `/uploads`. Se comprobó el reinicio de `tsx` al guardar y el HMR de CSS en el navegador. En este entorno, `tsx` se verificó fuera del sandbox debido a un error de Windows al consultar el usuario del proceso.
+- Migración aplicada. Builds de raíz y `client/` correctos y 27 pruebas automatizadas aprobadas. Brave headless verificó el tema a 320 px, el login y la recarga de staff, la limpieza de tokens rechazados, la subida en ambos perfiles y las actualizaciones al recuperar el foco. Backend en modo watch en el puerto 3000 y Vite en el 5173.
+
+## Ticket 41: favicon, avatar del cliente y navegación de staff
+
+- La pestaña del navegador usa `/favicon.svg` con las tijeras doradas de la marca sobre fondo carbón. Vite lo sirvió con HTTP 200 y tipo `image/svg+xml`, y el build lo incluyó en `dist/`.
+- El cliente gestiona su avatar únicamente en «Mi perfil». La foto o las iniciales aparecen en un círculo grande sobre «Cambiar Foto de Perfil». Brave comprobó que el selector abre y que la foto subida sigue visible al volver a la pestaña en el tema claro.
+- «Ver sitio público» abre la landing desde la cabecera del panel. En Brave se comprobó que al volver manualmente a `/admin` se conserva el mismo token y se abre la agenda sin pedir contraseña.
+- `npm run build` en `client/` correcto.
+
+## Bugfix: sesión de staff persistente
+
+- El login de staff emitía un JWT con vigencia de una hora. La migración `018_sesiones_staff.sql` añade sesiones persistentes con credenciales aleatorias y huellas almacenadas en PostgreSQL. Las nuevas sesiones de staff permanecen activas hasta el cierre explícito. La API sigue comprobando el rol y que la cuenta esté activa.
+- «Ver sitio público» conserva la sesión y la landing muestra un enlace al panel. «Cerrar sesión» revoca la credencial en el servidor y elimina el token del navegador. Los JWT emitidos antes del cambio conservan su vencimiento original.
+- Migración aplicada. Ambos builds correctos y 28 pruebas aprobadas. En Brave se recorrió `/admin` → sitio público → `/admin` con una sesión de prueba fechada dos días antes. Después de cerrar sesión, se comprobó que su credencial devolvía `401`.

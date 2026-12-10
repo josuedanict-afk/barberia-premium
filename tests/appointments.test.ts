@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { app } from "../src/index.js";
 import { pool } from "../src/config/db.js";
@@ -17,6 +17,20 @@ let guestId: number;
 let completedId: number;
 let replacementId: number;
 let replacementClientId: number;
+const otpContacts: string[] = [];
+
+async function issueCode(contact: string) {
+  otpContacts.push(contact);
+  const log = vi.spyOn(console, "log");
+  try {
+    const response = await request(app).post("/api/auth/send-otp").send({ contacto: contact });
+    expect(response.status).toBe(202);
+    expect(response.body).toEqual({ expires_in: 600 });
+    const code = log.mock.calls.find(([message]) => message === "CÓDIGO OTP: ")?.[1] as string;
+    expect(code).toMatch(/^\d{6}$/);
+    return code;
+  } finally { log.mockRestore(); }
+}
 
 function futureTuesday(): string {
   const date = new Date();
@@ -32,7 +46,7 @@ describe("reservas transaccionales", () => {
     professionalId = (await pool.query<{ id: number }>("INSERT INTO usuarios (sucursal_id, nombre, email, rol) VALUES ($1, 'Profesional', $2, 'profesional') RETURNING id", [branchId, `prof-${email}`])).rows[0]!.id;
     await pool.query("INSERT INTO perfiles_profesional (usuario_id, sucursal_id, porcentaje_comision) VALUES ($1, $2, 45)", [professionalId, branchId]);
     await pool.query("INSERT INTO horarios_profesional (profesional_id, dia_semana, hora_inicio, hora_fin) VALUES ($1, 2, '09:00', '18:00')", [professionalId]);
-    const registered = await request(app).post("/api/auth/register").send({ nombre: "Cliente Reserva", email, password: "ClaveSegura123", consentimiento_datos: true });
+    const registered = await request(app).post("/api/auth/register").send({ nombre: "Cliente Reserva", email, telefono: "555" + randomBytes(5).readUIntBE(0, 5), password: "ClaveSegura123", consentimiento_datos: true });
     expect(registered.status).toBe(201);
     clientId = registered.body.user.id;
     const login = await request(app).post("/api/auth/login").send({ email, password: "ClaveSegura123" });
@@ -41,6 +55,7 @@ describe("reservas transaccionales", () => {
   });
 
   afterAll(async () => {
+    if (otpContacts.length) await pool.query("DELETE FROM otp_verificaciones WHERE contacto = ANY($1::text[])", [otpContacts]);
     if (appointmentId) await pool.query("DELETE FROM citas WHERE id = $1", [appointmentId]);
     if (guestAppointmentId) await pool.query("DELETE FROM citas WHERE id = $1", [guestAppointmentId]);
     if (replacementId) await pool.query("DELETE FROM citas WHERE id = $1", [replacementId]);
@@ -57,12 +72,15 @@ describe("reservas transaccionales", () => {
 
   it("confirma una sola reserva entre dos solicitudes simultáneas", async () => {
     const start_time = `${futureTuesday()}T09:00:00-04:00`;
-    const payload = { service_id: serviceId, professional_id: professionalId, start_time };
+    const payload = { service_id: serviceId, professional_id: professionalId, start_time, client_name: "Nombre ajeno", client_phone: "0000000", client_email: { invalido: true } };
     const responses = await Promise.all([1, 2].map(() => request(app).post("/api/appointments").set("Authorization", `Bearer ${token}`).send(payload)));
     expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
     const created = responses.find((response) => response.status === 201)!.body.appointment;
     appointmentId = created.id;
     expect(created.estado).toBe("pendiente");
+    expect(created.cliente_id).toBe(clientId);
+    expect(created.cliente_nombre).toBe("Cliente Reserva");
+    expect(created.cliente_telefono).not.toBe(payload.client_phone);
     expect(created.duracion_aplicada_min).toBe(30);
     expect(Number(created.precio_aplicado)).toBe(20);
     expect(Number(created.comision_pct_aplicado)).toBe(45);
@@ -75,11 +93,23 @@ describe("reservas transaccionales", () => {
     expect(viewed.body.appointment.id).toBe(appointmentId);
   });
 
-  it("permite a un invitado reservar con cualquier profesional disponible", async () => {
-    const response = await request(app).post("/api/appointments").send({
+  it("exige un OTP vigente vinculado al contacto y lo consume una sola vez", async () => {
+    const payload = {
       service_id: serviceId, professional_id: null, start_time: `${futureTuesday()}T09:40:00-04:00`,
       client_name: "Invitado Prueba", client_phone: `555${randomBytes(5).readUIntBE(0, 5)}`, client_email: null,
-    });
+    };
+    const book = (data: object) => request(app).post("/api/appointments").send({ ...payload, ...data });
+    expect((await book({})).body.code).toBe("OTP_REQUIRED");
+    const otp_code = await issueCode(payload.client_phone);
+    expect((await request(app).post("/api/auth/send-otp").send({ contacto: payload.client_phone })).status).toBe(429);
+    expect((await book({ otp_code, client_email: `ajeno-${email}` })).body.code).toBe("OTP_INVALID");
+    expect((await book({ otp_code: otp_code === "000000" ? "000001" : "000000" })).body.code).toBe("OTP_INVALID");
+    await pool.query("UPDATE otp_verificaciones SET expira_en = NOW() - INTERVAL '1 second' WHERE contacto = $1", [payload.client_phone]);
+    expect((await book({ otp_code })).body.code).toBe("OTP_INVALID");
+    await pool.query("UPDATE otp_verificaciones SET expira_en = NOW() + INTERVAL '1 minute' WHERE contacto = $1", [payload.client_phone]);
+    const responses = await Promise.all([book({ otp_code }), book({ otp_code, start_time: `${futureTuesday()}T11:00:00-04:00` })]);
+    expect(responses.map(response => response.status).sort()).toEqual([201, 400]);
+    const response = responses.find(result => result.status === 201)!;
     expect(response.status).toBe(201);
     guestAppointmentId = response.body.appointment.id;
     guestId = response.body.appointment.cliente_id;
@@ -99,11 +129,16 @@ describe("reservas transaccionales", () => {
     expect(availability.status).toBe(200);
     expect(availability.body).toContain("10:20");
     const payload = { service_id: serviceId, professional_id: professionalId, start_time: start, client_name: "Nuevo cliente", client_phone: `555${randomBytes(5).readUIntBE(0, 5)}` };
-    const booked = await request(app).post("/api/appointments").send(payload);
+    const otp_code = await issueCode(payload.client_phone);
+    const booked = await request(app).post("/api/appointments").send({ ...payload, otp_code });
     expect(booked.status).toBe(201);
     replacementId = booked.body.appointment.id;
     replacementClientId = booked.body.appointment.cliente_id;
-    const duplicate = await request(app).post("/api/appointments").send({ ...payload, client_phone: `555${randomBytes(5).readUIntBE(0, 5)}` });
+    const otherPhone = `555${randomBytes(5).readUIntBE(0, 5)}`;
+    const otherCode = await issueCode(otherPhone);
+    const duplicate = await request(app).post("/api/appointments").send({ ...payload, client_phone: otherPhone, otp_code: otherCode });
     expect(duplicate.status).toBe(409);
+    const otp = await pool.query<{ usado: boolean }>("SELECT usado FROM otp_verificaciones WHERE contacto = $1", [otherPhone]);
+    expect(otp.rows[0]?.usado).toBe(false);
   });
 });

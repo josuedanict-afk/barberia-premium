@@ -1,8 +1,9 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcrypt";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { pool } from "../config/db.js";
 import { optionalAuth, requireAuth } from "../middleware/auth.js";
+import { emailPattern, otpContact, otpDigest, otpPattern } from "../lib/otp.js";
 
 export const appointmentsRouter = Router();
 const idPattern = /^[1-9]\d*$/;
@@ -11,8 +12,6 @@ const isoPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\
 type Service = { sucursal_id: number; duracion_min: number; buffer_min: number; precio_base: string; zona_horaria: string };
 type Professional = { porcentaje_comision: string; activo: boolean };
 type LocalTime = { day: number; minute: number; date: string };
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const phonePattern = /^\+?[0-9 ()-]{7,30}$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 appointmentsRouter.get("/manage/:token", async (req: Request, res: Response, next: NextFunction) => {
@@ -47,16 +46,25 @@ appointmentsRouter.patch("/manage/:token/cancel", async (req: Request, res: Resp
 });
 
 appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, next: NextFunction) => {
-  const { service_id, professional_id, start_time, client_name, client_phone, client_email, consentimiento_recordatorio } = req.body ?? {};
+  const { service_id, professional_id, start_time, client_name, client_phone, client_email, consentimiento_recordatorio, otp_code } = req.body ?? {};
   if (!Number.isSafeInteger(service_id) || service_id < 1 || (professional_id !== null && professional_id !== undefined && (!Number.isSafeInteger(professional_id) || professional_id < 1)) || typeof start_time !== "string" || !isoPattern.test(start_time) || Number.isNaN(Date.parse(start_time))) {
     res.status(400).json({ error: "Datos de cita inválidos" }); return;
   }
   const guest = !req.user;
-  const name = typeof client_name === "string" ? client_name.trim() : req.user?.nombre;
-  const phone = typeof client_phone === "string" ? client_phone.trim() : null;
-  const email = typeof client_email === "string" && client_email.trim() ? client_email.trim().toLowerCase() : null;
-  if ((req.user && req.user.rol !== "cliente") || !name || name.length > 120 || (guest && (!phone || !phonePattern.test(phone))) || (phone && !phonePattern.test(phone)) || (email && (email.length > 160 || !emailPattern.test(email))) || (client_email !== undefined && client_email !== null && typeof client_email !== "string") || (consentimiento_recordatorio !== undefined && typeof consentimiento_recordatorio !== "boolean")) {
-    res.status(req.user && req.user.rol !== "cliente" ? 403 : 400).json({ error: "Datos del cliente inválidos" }); return;
+  if (req.user && req.user.rol !== "cliente") { res.status(403).json({ error: "Una cuenta de cliente es necesaria para reservar" }); return; }
+  let name = guest && typeof client_name === "string" ? client_name.trim() : "";
+  let bookingPhone = guest && typeof client_phone === "string" ? client_phone.trim() : null;
+  const phone = otpContact(bookingPhone);
+  const email = guest && typeof client_email === "string" ? client_email.trim().toLowerCase() : "";
+  const contact = email || phone;
+  if ((guest && (!name || name.length > 120 || !phone || phone.includes("@") ||
+    (email && (email.length > 160 || !emailPattern.test(email))) ||
+    (client_email != null && typeof client_email !== "string"))) ||
+    (consentimiento_recordatorio !== undefined && typeof consentimiento_recordatorio !== "boolean")) {
+    res.status(400).json({ error: "Datos del cliente inválidos" }); return;
+  }
+  if (guest && (typeof otp_code !== "string" || !otpPattern.test(otp_code))) {
+    res.status(400).json({ error: "Ingresa el código de verificación de seis dígitos.", code: "OTP_REQUIRED" }); return;
   }
   const start = new Date(start_time);
   if (start.getTime() <= Date.now() || start.getUTCSeconds() !== 0 || start.getUTCMilliseconds() !== 0) {
@@ -66,6 +74,22 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
   let begun = false;
   try {
     await client.query("BEGIN"); begun = true;
+    let otpId: string | undefined;
+    if (guest) {
+      const secret = process.env.JWT_SECRET;
+      if (!secret) { await client.query("ROLLBACK"); begun = false; res.status(503).json({ error: "La verificación no está disponible." }); return; }
+      // El bloqueo impide que dos reservas consuman el mismo código.
+      const otpRow = (await client.query<{ id: string; codigo: string; disponible: boolean }>(
+        `SELECT id, codigo, (NOT usado AND intentos < 5 AND expira_en > clock_timestamp()) AS disponible
+         FROM otp_verificaciones WHERE contacto = $1 FOR UPDATE`, [contact])).rows[0];
+      const valid = otpRow?.disponible && timingSafeEqual(Buffer.from(otpRow.codigo, "hex"), Buffer.from(otpDigest(contact!, otp_code, secret), "hex"));
+      if (!valid) {
+        if (otpRow?.disponible) await client.query("UPDATE otp_verificaciones SET intentos = intentos + 1 WHERE id = $1", [otpRow.id]);
+        await client.query("COMMIT"); begun = false;
+        res.status(400).json({ error: "Código inválido, vencido o ya utilizado.", code: "OTP_INVALID" }); return;
+      }
+      otpId = otpRow.id;
+    }
     const serviceResult = await client.query<Service>("SELECT s.sucursal_id, s.duracion_min, s.buffer_min, s.precio_base, b.zona_horaria FROM servicios s JOIN sucursales b ON b.id = s.sucursal_id WHERE s.id = $1 AND s.activo AND b.activa", [service_id]);
     const service = serviceResult.rows[0];
     if (!service) { await client.query("ROLLBACK"); begun = false; res.status(404).json({ error: "Servicio no encontrado" }); return; }
@@ -113,13 +137,13 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
     if (chosenId === null) { await client.query("ROLLBACK"); begun = false; res.status(409).json({ error: "Horario ya no disponible" }); return; }
 
     let clientId = req.user?.id;
-    let bookingPhone = phone;
     if (guest) {
-      await client.query("SELECT pg_advisory_xact_lock(74008, hashtext($1))", [phone]);
-      if (email) await client.query("SELECT pg_advisory_xact_lock(74009, hashtext($1))", [email]);
+      // Solo el canal verificado puede vincular la reserva a una cuenta.
+      await client.query("SELECT pg_advisory_xact_lock($1, hashtext($2))", [email ? 74009 : 74008, contact]);
       const matches = await client.query<{ id: number; rol: string; activo: boolean }>(`SELECT id, rol, activo FROM usuarios
-        WHERE ($1::text IS NOT NULL AND lower(email) = $1) OR ($2::text IS NOT NULL AND telefono = $2)
-        FOR UPDATE`, [email, phone]);
+        WHERE ($1::text IS NOT NULL AND lower(email) = $1)
+           OR ($2::text IS NOT NULL AND regexp_replace(telefono, '[^0-9]', '', 'g') = $2)
+        FOR UPDATE`, [email || null, email ? null : phone]);
       if (matches.rows.length > 1 || matches.rows[0] && (matches.rows[0].rol !== "cliente" || !matches.rows[0].activo)) {
         await client.query("ROLLBACK"); begun = false; res.status(409).json({ error: "Datos de contacto asociados a otra cuenta" }); return;
       }
@@ -127,13 +151,22 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
       else {
         const passwordHash = await bcrypt.hash(randomBytes(32).toString("hex"), 12);
         const created = await client.query<{ id: number }>(`INSERT INTO usuarios (nombre, telefono, email, password_hash, rol)
-          VALUES ($1, $2, $3, $4, 'cliente') RETURNING id`, [name, phone, email, passwordHash]);
+          VALUES ($1, $2, $3, $4, 'cliente') RETURNING id`, [name, email ? null : bookingPhone, email || null, passwordHash]);
         clientId = created.rows[0]!.id;
       }
     } else {
-      const user = await client.query<{ telefono: string | null }>("SELECT telefono FROM usuarios WHERE id = $1 AND activo FOR UPDATE", [clientId]);
+      // La identidad y el contacto de una sesión autenticada proceden de la cuenta.
+      const user = await client.query<{ nombre: string; telefono: string | null }>("SELECT nombre, telefono FROM usuarios WHERE id = $1 AND activo AND rol = 'cliente' FOR UPDATE", [clientId]);
       if (!user.rows[0]) { await client.query("ROLLBACK"); begun = false; res.status(401).json({ error: "Usuario no disponible" }); return; }
-      bookingPhone ??= user.rows[0].telefono;
+      name = user.rows[0].nombre;
+      bookingPhone = user.rows[0].telefono;
+    }
+    if (otpId) {
+      const consumed = await client.query("UPDATE otp_verificaciones SET usado = TRUE WHERE id = $1 AND expira_en > clock_timestamp()", [otpId]);
+      if (!consumed.rowCount) {
+        await client.query("ROLLBACK"); begun = false;
+        res.status(400).json({ error: "El código venció. Solicita otro.", code: "OTP_INVALID" }); return;
+      }
     }
     const inserted = await client.query(`INSERT INTO citas (sucursal_id, cliente_id, cliente_nombre, cliente_telefono, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado, token_gestion, consentimiento_recordatorio)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pendiente', $9, $10, $11, $12, $13)

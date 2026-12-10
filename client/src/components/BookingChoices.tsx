@@ -25,7 +25,7 @@ function Portrait({ person }: { person: Professional }) {
     <span className="absolute inset-0 grid place-items-center font-display text-5xl text-gold/75">
       {person.nombre.split(/\s+/).slice(0, 2).map(word => word[0]).join("")}
     </span>
-    {person.foto_url && !failed && <img src={person.foto_url} alt="" onError={() => setFailed(true)}
+    {person.foto_url && !failed && <img src={person.foto_url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)}
       className="relative h-full w-full object-cover grayscale motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover:scale-105" />}
   </span>;
 }

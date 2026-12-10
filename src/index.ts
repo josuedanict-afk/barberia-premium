@@ -9,6 +9,7 @@ import { adminRouter } from "./routes/admin.js";
 import { publicQueueRouter } from "./routes/publicQueue.js";
 import { meRouter } from "./routes/me.js";
 import { operationsRouter } from "./routes/operations.js";
+import { uploadRouter, uploadsDirectory } from "./routes/upload.js";
 
 const app = express();
 app.use(express.json());
@@ -19,6 +20,14 @@ app.use("/api/admin", adminRouter);
 app.use("/api/admin", operationsRouter);
 app.use("/api/public/queue", publicQueueRouter);
 app.use("/api/me", meRouter);
+app.use("/api/upload", uploadRouter);
+app.use("/uploads", express.static(uploadsDirectory, {
+  index: false, dotfiles: "deny", maxAge: "1d",
+  setHeaders(response) {
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  },
+}));
 app.use("/api", catalogRouter);
 const port = Number(process.env.PORT ?? 3000);
 

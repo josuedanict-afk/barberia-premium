@@ -10,18 +10,85 @@
 }
 
 body { margin: 0; min-width: 320px; }
+body:has(.landing-motion) { min-width: 0; }
+
+/* Los tokens son compartidos por la landing y las dos áreas privadas. */
+:is(.admin-shell, .client-shell, .landing-motion) {
+  color-scheme: dark;
+  --color-bg: 26 26 26;
+  --color-text: 245 240 232;
+  --color-card: 42 42 42;
+  --color-surface: 33 29 26;
+  --color-muted: 193 184 172;
+  --color-border: 78 70 59;
+  --color-accent: 201 169 110;
+  --color-positive: 134 221 176;
+  --color-negative: 255 162 165;
+  --shadow-admin: 0 8px 24px rgb(0 0 0 / .13);
+}
+
+:root.light :is(.admin-shell, .client-shell, .landing-motion) {
+  color-scheme: light;
+  --color-bg: 245 240 232;
+  --color-text: 26 26 26;
+  --color-card: 255 255 255;
+  --color-surface: 237 227 211;
+  --color-muted: 102 85 70;
+  --color-border: 221 209 191;
+  --color-accent: 125 77 36;
+  --color-positive: 20 106 67;
+  --color-negative: 161 37 49;
+  --shadow-admin: 0 8px 24px rgb(77 53 24 / .07);
+}
+
+@layer components {
+  .admin-surface { @apply rounded-md border border-admin-border bg-admin-card; box-shadow: var(--shadow-admin); }
+  .admin-input { @apply block min-w-0 w-full rounded border border-admin-border bg-admin-bg px-3 py-2.5 text-admin-text outline-none placeholder:text-admin-muted focus:border-admin-accent focus:ring-1 focus:ring-admin-accent disabled:opacity-60; }
+  .admin-action { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded border border-admin-border px-3 py-2 text-sm font-bold text-admin-accent hover:bg-gold/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-admin-accent disabled:opacity-50; }
+  .admin-primary { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded bg-gold px-4 py-2.5 text-sm font-bold text-carbon hover:bg-[#DBC08D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-admin-accent disabled:opacity-50; }
+}
+
+.admin-receipt { display: none; }
+
+/* El tono de cada estado mantiene contraste incluso sobre su tinte. */
+.admin-badge { color: rgb(var(--color-muted)); background: rgb(var(--color-text) / .08); }
+.admin-badge[data-status="pendiente"] { color: rgb(var(--color-accent)); background: rgb(201 169 110 / .18); }
+.admin-badge[data-status="confirmada"] { color: #b4ddff; background: rgb(43 147 216 / .16); }
+.admin-badge[data-status="en_atencion"] { color: #e0ccff; background: rgb(144 102 210 / .19); }
+.admin-badge[data-status="completada"] { color: rgb(var(--color-positive)); background: rgb(49 160 105 / .16); }
+.admin-badge[data-status="cancelada"] { color: rgb(var(--color-negative)); background: rgb(193 41 46 / .14); }
+:root.light .admin-badge[data-status="confirmada"] { color: #14567f; }
+:root.light .admin-badge[data-status="en_atencion"] { color: #643a93; }
+
+.client-passport {
+  background-image: radial-gradient(ellipse at 100% 0%, rgb(201 169 110 / .2), transparent 65%),
+    repeating-linear-gradient(135deg, transparent 0 10px, rgb(201 169 110 / .065) 10px 11px);
+}
+
+/* El recibo se monta directamente en body antes de abrir el cuadro de impresión. */
+@media print {
+  body:has(> .admin-receipt) { background: white; color: #1a1a1a; min-width: 0; }
+  body:has(> .admin-receipt) > :not(.admin-receipt) { display: none !important; }
+  .admin-receipt {
+    display: block;
+    width: min(100%, 74mm);
+    margin: 0 auto;
+    padding: 4mm;
+    color: #1a1a1a;
+    background: white;
+    break-inside: avoid;
+  }
+  .admin-receipt header, .admin-receipt dl { border-bottom: 1px dashed #8b5a2b; padding-bottom: 3mm; margin-bottom: 3mm; }
+}
 
 .login-input:focus { border-color: #C9A96E; box-shadow: 0 0 0 2px rgba(201, 169, 110, .2), 0 0 18px rgba(201, 169, 110, .18); }
 .login-input.register-valid:focus { border-color: #059669; box-shadow: 0 0 0 2px rgba(5, 150, 105, .2); }
 .login-input.register-invalid:focus { border-color: #C1292E; box-shadow: 0 0 0 2px rgba(193, 41, 46, .2); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .admin-stat { animation: admin-enter 350ms ease-out both; }
-  .admin-row { animation: admin-enter 300ms ease-out both; }
   .admin-toast { animation: vip-toast-enter 250ms ease-out both; }
   .admin-modal-backdrop { animation: login-backdrop-enter 300ms ease-out both; }
   .admin-modal-dialog { animation: login-dialog-enter 300ms cubic-bezier(.2, .8, .2, 1) both; }
-  @keyframes admin-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
   .auth-form-enter { animation: auth-form-enter 300ms ease-out both; }
   @keyframes auth-form-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
   .vip-toast { animation: vip-toast-enter 250ms ease-out both; }
@@ -82,8 +149,35 @@ body { margin: 0; min-width: 320px; }
 }
 
 .map-frame { filter: grayscale(1) invert(.9) contrast(.9); }
+:root.light .landing-motion .map-frame { filter: grayscale(.5) sepia(.12); }
 
 @media (prefers-reduced-motion: no-preference) {
+  .theme-toggle-icon { animation: theme-icon-enter 220ms ease-out; }
+  @keyframes theme-icon-enter {
+    from { opacity: 0; transform: rotate(-28deg); }
+    to { opacity: 1; transform: rotate(0); }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Se incluye el espacio final en ambos grupos para que la unión conserve el ritmo. */
+  .reviews-track {
+    display: flex;
+    width: max-content;
+    animation: reviews-marquee 36s linear infinite;
+  }
+  .reviews-group {
+    flex: none;
+    grid-template-columns: repeat(3, clamp(16rem, 77vw, 25rem));
+    padding-inline-end: 1rem;
+  }
+  .reviews-window:hover .reviews-track, .reviews-track[data-paused="true"] {
+    animation-play-state: paused;
+  }
+  @keyframes reviews-marquee {
+    to { transform: translateX(-50%); }
+  }
+
   .whatsapp-fab::before { content: ""; position: absolute; inset: -4px; border: 2px solid #C9A96E; border-radius: 9999px; pointer-events: none; animation: whatsapp-pulse 2.8s ease-out infinite; }
   @keyframes whatsapp-pulse {
     0% { opacity: .65; transform: scale(1); }

@@ -1,7 +1,8 @@
-import { Router, type NextFunction, type Request, type Response } from "express";
+import { Router, type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express";
 import { pool } from "../config/db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireRole } from "../middleware/rbac.js";
+import { emailPattern, phonePattern } from "../lib/otp.js";
 
 export const adminRouter = Router();
 const transitions: Record<string, string[]> = {
@@ -40,12 +41,89 @@ adminRouter.get("/appointments/today", requireAuth, requireRole(["admin", "recep
        JOIN usuarios p ON p.id = c.profesional_id
        JOIN usuarios staff ON staff.id = $1
        WHERE c.sucursal_id = staff.sucursal_id
-         AND (c.inicio_en AT TIME ZONE suc.zona_horaria)::date =
-             (NOW() AT TIME ZONE suc.zona_horaria)::date
        ORDER BY c.inicio_en ASC, c.id ASC`,
       [req.user!.id],
     );
     res.json({ appointments: result.rows });
+  } catch (error) { next(error); }
+});
+
+const profileError: ErrorRequestHandler = (error, _req, res, next) => {
+  if (res.headersSent) { next(error); return; }
+  console.error("Error al validar el perfil de staff:", error);
+  res.status(500).json({ error: "No se pudo consultar el perfil de staff." });
+};
+
+adminRouter.get("/profile", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const staff = req.user!;
+    const result = await pool.query(`SELECT u.nombre, u.email, u.telefono, u.avatar_url, u.rol, s.nombre AS sucursal
+      FROM usuarios u LEFT JOIN sucursales s ON s.id = u.sucursal_id
+      WHERE u.id = $1 AND u.activo AND u.rol = $2`, [staff.id, staff.rol]);
+    const user = result.rows[0];
+    if (!user) { res.status(401).json({ error: "Sesión inválida" }); return; }
+    res.set("Cache-Control", "no-store").json({ user });
+  } catch (error) { next(error); }
+}, profileError);
+
+adminRouter.put("/profile", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
+  const { nombre, email, telefono } = req.body ?? {};
+  const name = typeof nombre === "string" ? nombre.trim() : "";
+  const address = typeof email === "string" ? email.trim().toLowerCase() : "";
+  const phone = typeof telefono === "string" ? telefono.trim() : "";
+  const phoneKey = phone.replace(/\D/g, "");
+  if (!name || name.length > 120 || address.length > 160 || !emailPattern.test(address) ||
+      (telefono != null && typeof telefono !== "string") ||
+      (phone && (!phonePattern.test(phone) || phoneKey.length < 7))) {
+    res.status(400).json({ error: "Revisa el nombre, el correo y el teléfono." }); return;
+  }
+
+  const staff = req.user!;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    // Se comparten los bloqueos de contacto con el registro y las reservas.
+    if (phoneKey) await client.query("SELECT pg_advisory_xact_lock(74008, hashtext($1))", [phoneKey]);
+    await client.query("SELECT pg_advisory_xact_lock(74009, hashtext($1))", [address]);
+    const current = await client.query<{ telefono: string | null }>(
+      "SELECT telefono FROM usuarios WHERE id = $1 AND activo AND rol = $2 FOR UPDATE", [staff.id, staff.rol]);
+    if (!current.rows[0]) { await client.query("ROLLBACK"); res.status(401).json({ error: "Sesión inválida" }); return; }
+
+    const newPhone = phoneKey && phoneKey !== current.rows[0].telefono?.replace(/\D/g, "") ? phoneKey : null;
+    const duplicate = await client.query(`SELECT 1 FROM usuarios WHERE id <> $1 AND
+      (lower(email) = $2 OR ($3::text IS NOT NULL AND regexp_replace(telefono, '[^0-9]', '', 'g') = $3)) LIMIT 1`,
+      [staff.id, address, newPhone]);
+    if (duplicate.rowCount) {
+      await client.query("ROLLBACK");
+      res.status(409).json({ error: "El correo o teléfono ya pertenece a otra cuenta." }); return;
+    }
+    const updated = await client.query(`UPDATE usuarios u SET nombre = $2, email = $3, telefono = $4
+      WHERE u.id = $1 RETURNING u.nombre, u.email, u.telefono, u.avatar_url, u.rol,
+        (SELECT nombre FROM sucursales WHERE id = u.sucursal_id) AS sucursal`,
+      [staff.id, name, address, phone || null]);
+    await client.query("COMMIT");
+    res.set("Cache-Control", "no-store").json({ user: updated.rows[0] });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
+      res.status(409).json({ error: "El correo ya pertenece a otra cuenta." }); return;
+    }
+    next(error);
+  } finally { client.release(); }
+}, profileError);
+
+adminRouter.get("/payments", requireAuth, requireRole(["admin", "recepcion"]), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    // Los pagos sin cita también forman parte del historial de la sucursal.
+    const result = await pool.query(`SELECT p.id, p.pagado_en, COALESCE(c.cliente_nombre, u.nombre) AS cliente,
+      s.nombre AS servicio, p.metodo, p.monto, p.propina, p.moneda, b.zona_horaria
+      FROM pagos p JOIN usuarios staff ON staff.sucursal_id = p.sucursal_id AND staff.id = $1
+      JOIN sucursales b ON b.id = p.sucursal_id
+      LEFT JOIN citas c ON c.id = p.cita_id AND c.sucursal_id = p.sucursal_id
+      LEFT JOIN usuarios u ON u.id = c.cliente_id
+      LEFT JOIN servicios s ON s.id = c.servicio_id
+      ORDER BY p.pagado_en DESC, p.id DESC`, [req.user!.id]);
+    res.json({ payments: result.rows });
   } catch (error) { next(error); }
 });
 

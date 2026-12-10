@@ -1,13 +1,39 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import { randomInt } from "node:crypto";
 import { pool } from "../config/db.js";
 import { requireAuth, type AuthUser, type Role } from "../middleware/auth.js";
 import { requireRole } from "../middleware/rbac.js";
+import { emailPattern, otpContact, otpDigest } from "../lib/otp.js";
+import { issueStaffSession } from "../lib/staffSession.js";
 
 export const authRouter = Router();
 const roles: Role[] = ["cliente", "profesional", "recepcion", "admin"];
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+authRouter.post("/send-otp", async (req: Request, res: Response, next: NextFunction) => {
+  const contact = otpContact(req.body?.contacto ?? req.body?.email ?? req.body?.telefono);
+  if (!contact) { res.status(400).json({ error: "Ingresa un correo o teléfono válido." }); return; }
+  const secret = process.env.JWT_SECRET;
+  // El canal de consola sirve para pruebas locales. Producción requiere un proveedor de entrega.
+  if (!secret || process.env.NODE_ENV === "production") {
+    res.status(503).json({ error: "El envío de códigos no está disponible." }); return;
+  }
+  const codigo = String(randomInt(1_000_000)).padStart(6, "0");
+  try {
+    const issued = await pool.query(`INSERT INTO otp_verificaciones (contacto, codigo, expira_en)
+      VALUES ($1, $2, clock_timestamp() + INTERVAL '10 minutes')
+      ON CONFLICT (contacto) DO UPDATE SET codigo = EXCLUDED.codigo, expira_en = EXCLUDED.expira_en,
+        emitido_en = EXCLUDED.emitido_en, usado = FALSE, intentos = 0
+      WHERE otp_verificaciones.emitido_en <= clock_timestamp() - INTERVAL '1 minute'
+      RETURNING id`, [contact, otpDigest(contact, codigo, secret)]);
+    if (!issued.rowCount) {
+      res.status(429).set("Retry-After", "60").json({ error: "Espera un minuto antes de solicitar otro código." }); return;
+    }
+    console.log("CÓDIGO OTP: ", codigo);
+    res.status(202).json({ expires_in: 600 });
+  } catch (error) { next(error); }
+});
 
 authRouter.post("/register", (req: Request, res: Response, next: NextFunction) => {
   if (req.body?.rol && req.body.rol !== "cliente") return requireAuth(req, res, next);
@@ -39,14 +65,15 @@ authRouter.post("/register", (req: Request, res: Response, next: NextFunction) =
     console.log("[auth/register] Solicitud validada; iniciando transacción");
     await client.query("BEGIN"); begun = true;
     phase = "bloqueos y duplicados";
-    if (cleanPhone) await client.query("SELECT pg_advisory_xact_lock(74008, hashtext($1))", [cleanPhone]);
+    const phoneKey = cleanPhone?.replace(/[^\d]/g, "");
+    if (phoneKey) await client.query("SELECT pg_advisory_xact_lock(74008, hashtext($1))", [phoneKey]);
     await client.query("SELECT pg_advisory_xact_lock(74009, hashtext($1))", [cleanEmail]);
     const branch = await client.query("SELECT id FROM sucursales WHERE id = 1 AND activa");
     if (!branch.rows[0]) { console.warn("[auth/register] Sucursal principal no disponible"); await client.query("ROLLBACK"); begun = false; res.status(503).json({ error: "La sucursal principal no está disponible" }); return; }
     const duplicateEmail = await client.query("SELECT 1 FROM usuarios WHERE lower(email) = $1 LIMIT 1", [cleanEmail]);
     if (duplicateEmail.rows[0]) { console.log("[auth/register] Correo duplicado; rollback"); await client.query("ROLLBACK"); begun = false; res.status(409).json({ error: "Este correo ya está registrado" }); return; }
     if (cleanPhone) {
-      const duplicatePhone = await client.query("SELECT 1 FROM usuarios WHERE telefono = $1 LIMIT 1", [cleanPhone]);
+      const duplicatePhone = await client.query("SELECT 1 FROM usuarios WHERE regexp_replace(telefono, '[^0-9]', '', 'g') = $1 LIMIT 1", [phoneKey]);
       if (duplicatePhone.rows[0]) { await client.query("ROLLBACK"); begun = false; res.status(409).json({ error: "El teléfono ya está registrado" }); return; }
     }
     phase = "hash de contraseña";
@@ -61,7 +88,9 @@ authRouter.post("/register", (req: Request, res: Response, next: NextFunction) =
       await client.query("INSERT INTO perfiles_cliente (usuario_id, consentimiento_datos) VALUES ($1, TRUE)", [user.id]);
     }
     phase = "firma de token";
-    const token = jwt.sign({ rol: user.rol }, secret, { subject: String(user.id), expiresIn: "1h", algorithm: "HS256" });
+    const token = user.rol === "cliente"
+      ? jwt.sign({ rol: user.rol }, secret, { subject: String(user.id), expiresIn: "1h", algorithm: "HS256" })
+      : await issueStaffSession(client, user);
     phase = "commit";
     await client.query("COMMIT"); begun = false;
     console.log("[auth/register] Registro y perfil confirmados");
@@ -90,9 +119,18 @@ authRouter.post("/login", async (req: Request, res: Response, next: NextFunction
     if (!user?.activo || !user.password_hash || !(await bcrypt.compare(password, user.password_hash))) { res.status(401).json({ error: "Credenciales inválidas" }); return; }
     const secret = process.env.JWT_SECRET;
     if (!secret) { res.status(500).json({ error: "Autenticación no configurada" }); return; }
-    const token = jwt.sign({ rol: user.rol }, secret, { subject: String(user.id), expiresIn: "1h", algorithm: "HS256" });
-    res.json({ token });
+    const token = user.rol === "cliente"
+      ? jwt.sign({ rol: user.rol }, secret, { subject: String(user.id), expiresIn: "1h", algorithm: "HS256" })
+      : await issueStaffSession(pool, user);
+    res.set("Cache-Control", "no-store").json({ token });
   } catch (error) { next(error); }
 });
 
 authRouter.get("/me", requireAuth, (req: Request, res: Response) => { res.json({ user: req.user }); });
+
+authRouter.post("/staff/logout", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (req.staffSessionHash) await pool.query("DELETE FROM sesiones_staff WHERE token_hash = $1", [req.staffSessionHash]);
+    res.status(204).end();
+  } catch (error) { next(error); }
+});

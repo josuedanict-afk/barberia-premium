@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import jwt from "jsonwebtoken";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { app } from "../src/index.js";
@@ -55,7 +56,7 @@ describe("citas privadas y cancelación del cliente", () => {
     expect((await request(app).get("/api/me/appointments")).status).toBe(401);
     const own = await request(app).get("/api/me/appointments").set("Authorization", `Bearer ${token}`);
     expect(own.status).toBe(200);
-    expect(own.body.appointments.some((item: { id: number }) => item.id === id)).toBe(true);
+    expect(own.body.appointments.find((item: { id: number }) => item.id === id)).toMatchObject({ servicio_id: serviceId, profesional_id: professionalId });
     const other = await request(app).get("/api/me/appointments").set("Authorization", `Bearer ${otherToken}`);
     expect(other.body.appointments.some((item: { id: number }) => item.id === id)).toBe(false);
     expect((await request(app).patch(`/api/me/appointments/${id}/cancel`).set("Authorization", `Bearer ${otherToken}`)).status).toBe(404);
@@ -76,5 +77,45 @@ describe("citas privadas y cancelación del cliente", () => {
     expect((await request(app).patch(`/api/me/appointments/${completed}/cancel`).set("Authorization", `Bearer ${token}`)).status).toBe(400);
     const state = await pool.query<{ estado: string }>("SELECT estado FROM citas WHERE id = $1", [soon]);
     expect(state.rows[0]?.estado).toBe("pendiente");
+  });
+
+  it("guarda el pasaporte y los datos personales por separado y protege el correo", async () => {
+    const path = "/api/me/profile";
+    const staff = jwt.sign({ rol: "profesional" }, process.env.JWT_SECRET!, { subject: String(professionalId) });
+    const auth = { Authorization: `Bearer ${token}` };
+    const save = (fields: object) => request(app).put(path).set(auth).send(fields);
+    expect((await request(app).get(path)).status).toBe(401);
+    expect((await request(app).put(path).set("Authorization", `Bearer ${staff}`).send({ nombre: "Cambio" })).status).toBe(403);
+    expect((await save({ email: "otro@example.test" })).status).toBe(400);
+    expect((await save({ nombre: "No se guarda", fecha_nacimiento: "1999-02-29" })).status).toBe(400);
+    expect((await save({ fecha_nacimiento: "2999-12-01" })).status).toBe(400);
+    expect((await request(app).get(path).set(auth)).body.profile.nombre).toBe("Cliente Prueba");
+    const passport = await save({ preferencia_atencion: "Barbero Prueba", alergias_notas: "Sin fragancias" });
+    expect(passport.status).toBe(200);
+    const phone = "555" + randomBytes(5).readUIntBE(0, 5);
+    await pool.query("UPDATE usuarios SET telefono = $1 WHERE id = $2", [phone, otherId]);
+    expect((await save({ telefono: phone })).status).toBe(409);
+    const updated = await save({ nombre: " Cliente Actualizado ", fecha_nacimiento: "2000-02-29" });
+    expect(updated.status).toBe(200);
+    expect(updated.body.profile).toMatchObject({
+      nombre: "Cliente Actualizado", email: `${suffix}@example.test`, fecha_nacimiento: "2000-02-29",
+      preferencia_atencion: "Barbero Prueba", alergias_notas: "Sin fragancias",
+    });
+    const reloaded = await request(app).get(path).set(auth);
+    expect(reloaded.body.profile).toEqual(updated.body.profile);
+    const consent = await pool.query("SELECT consentimiento_datos FROM perfiles_cliente WHERE usuario_id = $1", [clientId]);
+    expect(consent.rows[0]?.consentimiento_datos).toBe(true);
+  });
+
+  it("crea el pasaporte de una cuenta anterior sin inventar consentimientos", async () => {
+    await pool.query("DELETE FROM perfiles_cliente WHERE usuario_id = $1", [otherId]);
+    const auth = { Authorization: `Bearer ${otherToken}` };
+    const response = await request(app).put("/api/me/profile").set(auth).send({ alergias_notas: "  Nota privada  " });
+    expect(response.status).toBe(200);
+    expect(response.body.profile).toMatchObject({ nombre: "Otro Cliente", alergias_notas: "Nota privada", fecha_nacimiento: null });
+    expect((await request(app).get("/api/me/profile").set("Authorization", `Bearer ${token}`)).body.profile.alergias_notas).toBe("Sin fragancias");
+    expect((await request(app).put("/api/me/profile").set(auth).send({ alergias_notas: null })).body.profile.alergias_notas).toBeNull();
+    const consent = await pool.query("SELECT consentimiento_datos FROM perfiles_cliente WHERE usuario_id = $1", [otherId]);
+    expect(consent.rows[0]?.consentimiento_datos).toBe(false);
   });
 });
