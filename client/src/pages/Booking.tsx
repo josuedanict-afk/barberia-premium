@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { gsap } from "gsap";
 import BookingCalendar from "../components/BookingCalendar";
 import BookingOtpDialog from "../components/BookingOtpDialog";
-import { BarberChoices, ServiceChoices, SlotChoices, type Service, type Professional } from "../components/BookingChoices";
+import { BarberChoices, ServiceChoices, type Service, type Professional } from "../components/BookingChoices";
 import { caracasToday, confirmationDate, dateLabel, startIso, time12 } from "../lib/bookingDate";
 import { getTheme } from "../lib/useTheme";
 
@@ -15,6 +15,7 @@ type ClientProfile = { nombre: string; rol: string };
 const primary = "rounded-[4px] bg-gold px-6 py-3 font-bold text-carbon hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-opacity disabled:cursor-not-allowed disabled:opacity-50";
 const phonePattern = /^\+?[0-9 ()-]{7,30}$/;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SlotChoices = lazy(() => import("../components/SlotChoices"));
 
 function isTimeList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(item => typeof item === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(item));
@@ -266,7 +267,7 @@ function Booking({ onExit, preselectToday = false, selection, notice, exitLabel 
   const titles = ["", "ELIGE TU SERVICIO", "ELIGE TU PROFESIONAL", "ELIGE LA FECHA", "ELIGE LA HORA", "REVISA TU RESERVA"];
   const accent = step === 4 ? "text-accent" : "text-gold";
   return (
-    <main className={`booking-shell ${getTheme()} min-h-screen overflow-x-clip font-sans ${step === 4 ? "bg-background text-foreground" : "bg-carbon text-cream"}`}>
+    <main className={`booking-shell ${getTheme()} min-h-screen overflow-x-clip font-sans ${step === 4 ? "booking-time bg-background text-foreground" : "bg-carbon text-cream"}`}>
       <div className="max-w-4xl mx-auto px-4 py-12 flex min-h-screen flex-col">
         <header>
           <div className="flex items-center justify-between gap-4">
@@ -307,8 +308,10 @@ function Booking({ onExit, preselectToday = false, selection, notice, exitLabel 
             {availabilityState === "error" && <div role="alert" className="text-center"><p>No pudimos consultar los horarios.</p>
               <button type="button" onClick={() => { setAvailabilityState("loading"); setAvailabilityRetry(value => value + 1); }} className={primary + " mt-4"}>Reintentar</button></div>}
             {availabilityState === "ready" && <>
-              {availability.scheduled.length > 0 && <SlotChoices slots={availability.scheduled} available={availableTimes} selected={time}
-                choose={slot => { setTime(slot); setError(""); changeStep(5); }} />}
+              {availability.scheduled.length > 0 && <Suspense fallback={<p role="status" className="text-center text-accent">Cargando selector de horas…</p>}>
+                <SlotChoices slots={availability.scheduled} available={availableTimes} selected={time}
+                  choose={slot => changeStep(5, () => { setTime(slot); setError(""); })} />
+              </Suspense>}
               {availableTimes.size === 0 && <div className="mt-6 text-center"><p>No quedan horarios libres para esta fecha.</p>
                 <button type="button" className={primary + " mt-4"} onClick={goBack}>Elegir otro día</button></div>}
             </>}

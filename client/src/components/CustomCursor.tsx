@@ -25,5 +25,5 @@ export default function CustomCursor() {
     };
   }, []);
 
-  return createPortal(<span ref={cursor} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-[9999] h-4 w-4 rounded-full border-2 border-carbon bg-gold opacity-0 shadow-[0_0_0_6px_rgba(201,169,110,0.3)]" />, document.body);
+  return createPortal(<span ref={cursor} aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-[9999] h-4 w-4 rounded-full border-2 border-on-gold bg-accent-gold opacity-0 ring-[6px] ring-accent-gold/30" />, document.body);
 }

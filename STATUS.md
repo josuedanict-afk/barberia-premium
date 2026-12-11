@@ -318,3 +318,33 @@
 - Administración y recepción pueden confirmar desde el diálogo de Agenda con su sesión de la misma sucursal. La actualización registra la confirmación de la cita y la asistencia del cliente en una sola operación, con auditoría del actor.
 - Se verificó que `dotenv` carga el PIN local esperado. El mensaje anterior correspondía a una discrepancia con el valor recibido, que no se pudo recuperar. El PIN queda reservado para futuros usos del servidor, que deberán compararlo como texto con `process.env.ADMIN_SECRET_CODE`.
 - Builds de raíz y `client/` correctos. `npm test` aprobó 34 pruebas, con cobertura del recuento de Agenda, permisos, confirmación sin PIN y auditoría. Queda pendiente la comprobación visual del diálogo en navegador.
+
+## Ticket 47 · Catálogo y rediseño Vintage Editorial
+
+- El seed incorpora «RITUAL FACIAL» (20 min, USD 12.00) y «TINTE DE BARBA» (30 min, USD 15.00), ambos con un buffer de 5 minutos. Se ejecutó en PostgreSQL local y `GET /api/services` devolvió HTTP 200 con exactamente nueve servicios. Se verificaron los nombres, las duraciones, los precios y las descripciones nuevas.
+- La landing, la navegación, el pie y los diálogos públicos de cuenta y OTP usan la paleta semántica Vintage Editorial. El latón se usa en adornos y botones. El texto de acento en tema claro usa whiskey. Las combinaciones de texto verificadas sobre las superficies de la paleta alcanzaron al menos 4.5:1.
+- El Hero se alinea a la izquierda en escritorio y combina Bebas Neue con Playfair Display en cursiva. La cuadrícula muestra tres columnas desde 768 px, con un desfase de 16 px en la segunda. Los precios, las descripciones y las acciones permanecen visibles. Ocho divisores SVG de latón separan las secciones y el pie.
+- `npm run build` completado en la raíz y en `client/` con TypeScript estricto. Brave verificó en el build de producción la composición a 1280 px, la ausencia de desbordamiento horizontal a 320 px, la cuadrícula 3×3, los divisores y el diálogo de inicio de sesión en ambos temas.
+
+## Ticket 48 · Corrección del diseño editorial
+
+- El Hero de escritorio usa una cuadrícula de 12 columnas con siete para el texto y cinco para la fotografía. En móvil se apila. Se conservó la toma original en un JPEG local, con un encuadre fijo centrado en el perfil y las tijeras. El borde izquierdo de la foto se funde con el fondo en escritorio. Bebas Neue y Playfair Display en cursiva se sirven localmente con sus licencias.
+- La landing utiliza las nuevas superficies espresso y pergamino, con dorado `#C5A880`. La frase del Hero usa un dorado más oscuro en tema claro para mantener el contraste. Se aplicó un grano fijo al 4 % y se amplió el espaciado vertical de las secciones en escritorio.
+- Las nueve tarjetas tienen filas de igual altura, padding uniforme y borde dorado superior. El hover destaca el borde y eleva la tarjeta 3 px cuando está permitido el movimiento.
+- `npm run build` en `client/` completado con TypeScript estricto. Brave verificó la carga de la fotografía y las fuentes locales, la composición 7/5 y las tarjetas en ambos temas a 320, 768, 1024 y 1280 px. El contraste de las combinaciones de texto medidas en la paleta fue de al menos 4.77:1.
+
+## Ticket 49 · Degradado de la fotografía del Hero
+
+- En escritorio, el degradado usa `from-background` y se atenúa de forma progresiva en el borde izquierdo de la foto. Toma el color pergamino en tema claro y espresso en tema oscuro. La fotografía conserva su posición, tamaño y encuadre.
+- `npm run build` en `client/` completado con TypeScript estricto. Se revisó visualmente la transición en ambos temas en Brave sobre el build de producción.
+
+## Ticket 51 · Foto del Hero a borde completo
+
+- En escritorio, la foto ocupa toda la altura del Hero y llega hasta el borde derecho de la ventana. La capa de color se sustituyó por una máscara CSS aplicada a la propia imagen, que suaviza el borde izquierdo y mantiene opaco el derecho. En móvil, la foto se apila bajo el texto dentro de los márgenes.
+- `npm run build` en `client/` completado con TypeScript estricto. Brave confirmó el ancho, la altura y la máscara en ambos temas a 1024, 1280 y 1920 px, y el apilado sin desbordamiento a 320 y 768 px. Se revisaron capturas de escritorio en ambos temas.
+
+## Ticket 52 · Selector de horas de la reserva
+
+- El paso 4 agrupa los horarios de Caracas en Mañana y Tarde, con el mediodía en Tarde. Las filas se centran y se ajustan al ancho disponible. El reloj identifica las horas libres, el candado las no disponibles y el check la selección dorada. La disponibilidad sigue llegando del servidor.
+- Framer Motion se carga al abrir el selector. Las horas aparecen de forma escalonada y la selección hace un pulso breve antes de avanzar al resumen. Con movimiento reducido, las horas se muestran de inmediato y la selección avanza sin animación.
+- `npm run build` en `client/` completado con TypeScript estricto. Con disponibilidad simulada, Brave verificó dos horas por fila a 320 px sin desbordamiento, la selección con teclado, el pulso, el regreso desde el resumen y el avance con movimiento reducido en tema claro. El contraste mínimo calculado para los estados evaluados fue de 4.90:1.

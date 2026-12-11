@@ -9,6 +9,8 @@ const services = [
   { nombre: "Afeitado Navaja", duracion: 30, buffer: 5, precio: "14.00", descripcion: "Toalla caliente, espuma y pasadas cortas de navaja en la dirección de tu barba." },
   { nombre: "Paquete VIP", duracion: 60, buffer: 10, precio: "25.00", descripcion: "Una hora en el sillón para cuidar el corte, dar forma a la barba y afinar el peinado." },
   { nombre: "Afeitado", duracion: 20, buffer: 5, precio: "15.00", descripcion: "Un afeitado al ras para empezar de nuevo, con un acabado suave en mejillas y cuello." },
+  { nombre: "RITUAL FACIAL", duracion: 20, buffer: 5, precio: "12.00", descripcion: "Limpieza profunda, mascarilla negra y toalla caliente." },
+  { nombre: "TINTE DE BARBA", duracion: 30, buffer: 5, precio: "15.00", descripcion: "Cobertura de canas y uniformidad del color con productos de alta gama." },
 ];
 const professionals = [
   { nombre: "Andrés Rodríguez", email: "andres.seed@example.test", foto: "photo-1500648767791-00dcc994a43e",
