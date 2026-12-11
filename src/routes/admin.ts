@@ -15,8 +15,15 @@ const transitions: Record<string, string[]> = {
 // La agenda y el resumen cuentan la confirmación del cliente con el mismo criterio.
 const awaitingConfirmation = `c.estado IN ('pendiente', 'confirmada')
   AND c.estado_confirmacion = 'pendiente' AND c.inicio_en > statement_timestamp()`;
+const agendaStates = ["pendiente", "confirmada", "en_atencion", "completada", "cancelada", "no_asistio"];
 
-adminRouter.get("/stats/today", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
+function validAgendaDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const day = new Date(`${value}T12:00:00Z`);
+  return Number.isFinite(day.valueOf()) && day.toISOString().slice(0, 10) === value;
+}
+
+adminRouter.get("/stats/today", requireAuth, requireRole(["admin", "recepcion"]), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const result = await pool.query<{ total_citas_hoy: number; citas_pendientes: number; ingresos_estimados: string }>(
       `SELECT COUNT(*)::int AS total_citas_hoy,
@@ -34,24 +41,38 @@ adminRouter.get("/stats/today", requireAuth, requireRole(["admin", "recepcion", 
   } catch (error) { next(error); }
 });
 
-adminRouter.get("/appointments/today", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
+adminRouter.get("/appointments/today", requireAuth, requireRole(["admin", "recepcion"]), async (req: Request, res: Response, next: NextFunction) => {
+  const { date, from, to, status } = req.query;
+  const start = date ?? from;
+  const end = date ?? to;
+  if ((date !== undefined && (from !== undefined || to !== undefined)) ||
+      (start !== undefined && !validAgendaDate(start)) ||
+      (end !== undefined && !validAgendaDate(end)) ||
+      (start && end && start > end) ||
+      (status !== undefined && (typeof status !== "string" || !agendaStates.includes(status)))) {
+    res.status(400).json({ error: "Revisa las fechas y el estado de la agenda." }); return;
+  }
   try {
     const result = await pool.query(
       `SELECT c.id, c.cliente_nombre, c.cliente_telefono,
               s.nombre AS servicio_nombre, p.nombre AS profesional_nombre,
               c.inicio_en, c.fin_en, c.estado, c.estado_confirmacion, c.precio_aplicado, suc.zona_horaria,
               (c.inicio_en AT TIME ZONE suc.zona_horaria)::date::text AS fecha_local,
-              (${awaitingConfirmation}) AS por_confirmar
+              (${awaitingConfirmation}) AS por_confirmar,
+              EXISTS (SELECT 1 FROM pagos WHERE cita_id = c.id AND tipo = 'servicio') AS cobrada
        FROM citas c
        JOIN sucursales suc ON suc.id = c.sucursal_id
        JOIN servicios s ON s.id = c.servicio_id
        JOIN usuarios p ON p.id = c.profesional_id
        JOIN usuarios staff ON staff.id = $1
        WHERE c.sucursal_id = staff.sucursal_id
+         AND ($2::date IS NULL OR c.inicio_en >= ($2::date::timestamp AT TIME ZONE suc.zona_horaria))
+         AND ($3::date IS NULL OR c.inicio_en < (($3::date + 1)::timestamp AT TIME ZONE suc.zona_horaria))
+         AND ($4::text IS NULL OR c.estado = $4)
        ORDER BY c.inicio_en ASC, c.id ASC`,
-      [req.user!.id],
+      [req.user!.id, start ?? null, end ?? null, status ?? null],
     );
-    res.json({ appointments: result.rows });
+    res.set("Cache-Control", "no-store").json({ appointments: result.rows });
   } catch (error) { next(error); }
 });
 
@@ -64,7 +85,7 @@ const profileError: ErrorRequestHandler = (error, _req, res, next) => {
 adminRouter.get("/profile", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const staff = req.user!;
-    const result = await pool.query(`SELECT u.nombre, u.email, u.telefono, u.avatar_url, u.rol, s.nombre AS sucursal
+    const result = await pool.query(`SELECT u.nombre, u.email, u.telefono, u.avatar_url, u.rol, s.nombre AS sucursal, s.zona_horaria
       FROM usuarios u LEFT JOIN sucursales s ON s.id = u.sucursal_id
       WHERE u.id = $1 AND u.activo AND u.rol = $2`, [staff.id, staff.rol]);
     const user = result.rows[0];
@@ -73,7 +94,7 @@ adminRouter.get("/profile", requireAuth, requireRole(["admin", "recepcion", "pro
   } catch (error) { next(error); }
 }, profileError);
 
-adminRouter.put("/profile", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
+adminRouter.put("/profile", requireAuth, requireRole(["admin", "recepcion"]), async (req: Request, res: Response, next: NextFunction) => {
   const { nombre, email, telefono } = req.body ?? {};
   const name = typeof nombre === "string" ? nombre.trim() : "";
   const address = typeof email === "string" ? email.trim().toLowerCase() : "";
@@ -106,7 +127,8 @@ adminRouter.put("/profile", requireAuth, requireRole(["admin", "recepcion", "pro
     }
     const updated = await client.query(`UPDATE usuarios u SET nombre = $2, email = $3, telefono = $4
       WHERE u.id = $1 RETURNING u.nombre, u.email, u.telefono, u.avatar_url, u.rol,
-        (SELECT nombre FROM sucursales WHERE id = u.sucursal_id) AS sucursal`,
+        (SELECT nombre FROM sucursales WHERE id = u.sucursal_id) AS sucursal,
+        (SELECT zona_horaria FROM sucursales WHERE id = u.sucursal_id) AS zona_horaria`,
       [staff.id, name, address, phone || null]);
     await client.query("COMMIT");
     res.set("Cache-Control", "no-store").json({ user: updated.rows[0] });
@@ -134,7 +156,7 @@ adminRouter.get("/payments", requireAuth, requireRole(["admin", "recepcion"]), a
   } catch (error) { next(error); }
 });
 
-adminRouter.post("/appointments/:id/pay", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
+adminRouter.post("/appointments/:id/pay", requireAuth, requireRole(["admin", "recepcion"]), async (req: Request, res: Response, next: NextFunction) => {
   const id = Number(req.params.id);
   const { metodo_pago, propina } = req.body ?? {};
   const tipText = typeof propina === "number" ? String(propina) : "";
@@ -156,7 +178,13 @@ adminRouter.post("/appointments/:id/pay", requireAuth, requireRole(["admin", "re
       WHERE c.id = $1 AND staff.id = $2 FOR UPDATE OF c`, [id, req.user!.id]);
     const appointment = current.rows[0];
     if (!appointment) { await client.query("ROLLBACK"); res.status(404).json({ error: "Cita no encontrada" }); return; }
-    if (appointment.estado !== "en_atencion") { await client.query("ROLLBACK"); res.status(400).json({ error: "La cita debe estar en atención para cobrar" }); return; }
+    if (appointment.estado !== "en_atencion" && appointment.estado !== "completada") {
+      await client.query("ROLLBACK"); res.status(400).json({ error: "La cita debe estar en atención o completada para cobrar" }); return;
+    }
+    const alreadyPaid = await client.query("SELECT 1 FROM pagos WHERE cita_id = $1 AND tipo = 'servicio'", [id]);
+    if (alreadyPaid.rowCount) {
+      await client.query("ROLLBACK"); res.status(400).json({ error: "La cita ya fue cobrada" }); return;
+    }
     const closed = await client.query(`SELECT 1 FROM cierres_caja cc JOIN sucursales s ON s.id = cc.sucursal_id
       WHERE cc.sucursal_id = $1 AND cc.fecha_local = (NOW() AT TIME ZONE s.zona_horaria)::date`, [appointment.sucursal_id]);
     if (closed.rowCount) { await client.query("ROLLBACK"); res.status(409).json({ error: "La caja de hoy ya está cerrada" }); return; }
@@ -164,9 +192,11 @@ adminRouter.post("/appointments/:id/pay", requireAuth, requireRole(["admin", "re
       VALUES ($1, $2, $3::numeric, $4::numeric, $5, 'servicio')
       RETURNING id, monto, propina, (monto * $6::numeric / 100)::numeric(12,2) AS comision`,
       [id, appointment.sucursal_id, appointment.precio_aplicado, exactTip, metodo_pago, appointment.comision_pct_aplicado]);
-    await client.query("UPDATE citas SET estado = 'completada' WHERE id = $1", [id]);
-    await client.query(`INSERT INTO auditoria_citas (cita_id, actor_usuario_id, estado_anterior, estado_nuevo)
-      VALUES ($1, $2, 'en_atencion', 'completada')`, [id, req.user!.id]);
+    if (appointment.estado === "en_atencion") {
+      await client.query("UPDATE citas SET estado = 'completada' WHERE id = $1", [id]);
+      await client.query(`INSERT INTO auditoria_citas (cita_id, actor_usuario_id, estado_anterior, estado_nuevo)
+        VALUES ($1, $2, 'en_atencion', 'completada')`, [id, req.user!.id]);
+    }
     await client.query("COMMIT");
     res.status(201).json({ appointment: { id, estado: "completada" }, payment: payment.rows[0] });
   } catch (error) {
@@ -175,7 +205,7 @@ adminRouter.post("/appointments/:id/pay", requireAuth, requireRole(["admin", "re
   } finally { client.release(); }
 });
 
-adminRouter.patch("/appointments/:id/status", requireAuth, requireRole(["admin", "recepcion", "profesional"]), async (req: Request, res: Response, next: NextFunction) => {
+adminRouter.patch("/appointments/:id/status", requireAuth, requireRole(["admin", "recepcion"]), async (req: Request, res: Response, next: NextFunction) => {
   const id = Number(req.params.id);
   const { nuevo_estado, motivo } = req.body ?? {};
   if (!Number.isSafeInteger(id) || id < 1 || typeof nuevo_estado !== "string" || !["confirmada", "cancelada", "en_atencion", "completada", "no_asistio"].includes(nuevo_estado) || (motivo !== undefined && (typeof motivo !== "string" || motivo.trim().length > 1000))) {
@@ -190,7 +220,7 @@ adminRouter.patch("/appointments/:id/status", requireAuth, requireRole(["admin",
     if (!current.rows[0]) { await client.query("ROLLBACK"); res.status(404).json({ error: "Cita no encontrada" }); return; }
     const previous = current.rows[0].estado;
     if (!transitions[previous]?.includes(nuevo_estado)) { await client.query("ROLLBACK"); res.status(400).json({ error: "Transición de estado inválida" }); return; }
-    if (nuevo_estado === "cancelada" && (req.user!.rol === "profesional" || (previous === "en_atencion" && req.user!.rol !== "admin"))) {
+    if (nuevo_estado === "cancelada" && previous === "en_atencion" && req.user!.rol !== "admin") {
       await client.query("ROLLBACK"); res.status(403).json({ error: "No tienes permiso para cancelar esta cita" }); return;
     }
     const reason = typeof motivo === "string" ? motivo.trim() : "";
@@ -198,7 +228,7 @@ adminRouter.patch("/appointments/:id/status", requireAuth, requireRole(["admin",
       await client.query("ROLLBACK"); res.status(400).json({ error: "La cancelación en atención requiere motivo" }); return;
     }
     const updated = await client.query(`UPDATE citas SET estado = $1 WHERE id = $2
-      AND ($1 <> 'cancelada' OR inicio_en >= clock_timestamp() + INTERVAL '2 hours')`, [nuevo_estado, id]);
+      AND ($1 <> 'cancelada' OR estado = 'en_atencion' OR inicio_en >= clock_timestamp() + INTERVAL '2 hours')`, [nuevo_estado, id]);
     if (!updated.rowCount) {
       await client.query("ROLLBACK"); res.status(400).json({ error: cancellationDeadlineError }); return;
     }

@@ -1,5 +1,5 @@
 export const staffRoles = { admin: "Administración", recepcion: "Recepción", profesional: "Profesional" };
-export type StaffProfile = { nombre: string; email: string | null; telefono: string | null; avatar_url: string | null; rol: keyof typeof staffRoles; sucursal: string | null };
+export type StaffProfile = { nombre: string; email: string | null; telefono: string | null; avatar_url: string | null; rol: keyof typeof staffRoles; sucursal: string | null; zona_horaria?: string | null };
 export type Notify = (kind: "success" | "error", message: string) => void;
 export type OperationsContext = { zona_horaria: string; professionals: { id: number; nombre: string }[] };
 

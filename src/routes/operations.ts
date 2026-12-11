@@ -5,7 +5,7 @@ import { requireRole } from "../middleware/rbac.js";
 
 export const operationsRouter = Router();
 class MixedCurrencyError extends Error {}
-const staff = ["admin", "recepcion", "profesional"] as const;
+const staff = ["admin", "recepcion"] as const;
 const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
 const money = /^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/;
 

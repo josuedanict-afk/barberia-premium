@@ -28,7 +28,7 @@ export function useAdminReceipt() {
     <article className="admin-receipt" aria-label={receipt.title}>
       <header className="text-center">
         <div className="flex items-center justify-center gap-2 font-display text-2xl tracking-wide">
-          <Scissors aria-hidden="true" size={22} color="#8B5A2B" /> Barbería Premium
+          <Scissors aria-hidden="true" size={22} className="text-accent-whiskey" /> Barbería Premium
         </div>
         {receipt.branch && <p className="text-sm">{receipt.branch}</p>}
         <h2 className="mt-3 text-lg font-bold">{receipt.title}</h2>

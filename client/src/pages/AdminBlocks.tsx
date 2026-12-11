@@ -31,11 +31,11 @@ function RangeCalendar({ today, range, onChange }: { today: string; range: DateR
     <div className="mb-3 grid grid-cols-2 gap-2">
       {([["start", "Inicio"], ["end", "Fin"]] as const).map(([key, label]) =>
         <button type="button" key={key} aria-pressed={editing === key} onClick={() => { setEditing(key); setMonth(range[key].slice(0, 7)); }}
-          className="rounded border border-admin-border px-2 py-2 text-left text-xs aria-pressed:border-admin-accent aria-pressed:bg-gold/15 focus-visible:outline-admin-accent">
-          <span className="block text-admin-muted">{label}</span><strong className="mt-1 block text-sm">{dayLabel(range[key])}</strong>
+          className="rounded border border-border px-2 py-2 text-left text-xs aria-pressed:border-accent aria-pressed:bg-accent-gold/15 focus-visible:outline-accent">
+          <span className="block text-muted">{label}</span><strong className="mt-1 block text-sm">{dayLabel(range[key])}</strong>
         </button>)}
     </div>
-    <div className="rounded border border-admin-border bg-admin-bg p-2 sm:p-3">
+    <div className="rounded border border-border bg-background p-2 sm:p-3">
       <div className="mb-2 flex items-center justify-between gap-1">
         <button type="button" aria-label="Mes anterior" disabled={month <= today.slice(0, 7)} onClick={() => setMonth(calendar.previous)}
           className="admin-action aspect-square !p-2"><ChevronLeft aria-hidden="true" size={17} /></button>
@@ -44,13 +44,13 @@ function RangeCalendar({ today, range, onChange }: { today: string; range: DateR
           className="admin-action aspect-square !p-2"><ChevronRight aria-hidden="true" size={17} /></button>
       </div>
       <div className="grid grid-cols-7 gap-0.5 text-center">
-        {["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"].map(day => <span key={day} className="py-1 text-xs text-admin-muted">{day}</span>)}
+        {["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"].map(day => <span key={day} className="py-1 text-xs text-muted">{day}</span>)}
         {calendar.days.map((day, index) =>
           <button type="button" key={day} aria-label={dayLabel(day)} aria-current={day === today ? "date" : undefined}
             aria-pressed={day === range[editing]} disabled={day < today || (editing === "end" && day < range.start)}
             onClick={() => choose(day)} style={index === 0 ? { gridColumnStart: calendar.leading + 1 } : undefined}
-            className={`h-9 rounded text-sm font-bold focus-visible:outline-admin-accent enabled:hover:bg-gold/30 disabled:opacity-30
-              ${day === range.start || day === range.end ? "bg-gold text-carbon" : day > range.start && day < range.end ? "bg-gold/20" : ""}`}>
+            className={`h-9 rounded text-sm font-bold focus-visible:outline-accent enabled:hover:bg-accent-gold/30 disabled:opacity-30
+              ${day === range.start || day === range.end ? "bg-accent-gold text-on-gold" : day > range.start && day < range.end ? "bg-accent-gold/20" : ""}`}>
             {index + 1}
           </button>)}
       </div>
@@ -132,11 +132,11 @@ export default function AdminBlocks({ token, canEdit, notify }: { token: string;
 
   return <section aria-labelledby="blocks-title">
     <h2 id="blocks-title" className="mb-6 font-display text-4xl tracking-wide">Bloqueos de agenda</h2>
-    {error && <div role="alert" className="admin-surface mb-4 flex flex-wrap items-center justify-between gap-3 p-4 text-admin-negative">
+    {error && <div role="alert" className="admin-surface mb-4 flex flex-wrap items-center justify-between gap-3 p-4 text-negative">
       <p>{error}</p><button type="button" className="admin-action" onClick={() => { setError(""); setRetry(value => value + 1); }}>Reintentar</button>
     </div>}
     {context && canEdit && <div className="admin-surface mx-auto max-w-4xl p-4 sm:p-6">
-      <h3 className="mb-4 flex items-center gap-2 font-display text-2xl tracking-wide"><CalendarRange aria-hidden="true" size={22} className="text-admin-accent" /> Nuevo bloqueo</h3>
+      <h3 className="mb-4 flex items-center gap-2 font-display text-2xl tracking-wide"><CalendarRange aria-hidden="true" size={22} className="text-accent" /> Nuevo bloqueo</h3>
       <form onSubmit={createBlock} className="grid items-start gap-6 sm:grid-cols-2">
         <RangeCalendar today={branchDay(context.zona_horaria)} range={range} onChange={setRange} />
         <div className="grid gap-4">
@@ -154,14 +154,14 @@ export default function AdminBlocks({ token, canEdit, notify }: { token: string;
     </div>}
     <div className="admin-surface mx-auto mt-5 max-w-4xl p-4 sm:p-6">
       <h3 className="font-display text-2xl tracking-wide">Bloqueos próximos</h3>
-      {!blocks || !context ? !error && <p role="status" className="mt-3 text-sm text-admin-muted">Cargando bloqueos…</p>
-        : blocks.length === 0 ? <p className="mt-3 text-sm text-admin-muted">No hay bloqueos próximos.</p>
-        : <ul className="mt-2 divide-y divide-admin-border">{blocks.map(block => <li key={block.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+      {!blocks || !context ? !error && <p role="status" className="mt-3 text-sm text-muted">Cargando bloqueos…</p>
+        : blocks.length === 0 ? <p className="mt-3 text-sm text-muted">No hay bloqueos próximos.</p>
+        : <ul className="mt-2 divide-y divide-border">{blocks.map(block => <li key={block.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
           <div className="min-w-0 break-words text-sm">
             <p className="font-bold">{block.motivo}</p>
-            <p className="mt-1 text-admin-muted">{block.profesional_nombre ?? "Toda la sucursal"} · {branchDateTime(block.inicio_en, context.zona_horaria)} – {branchDateTime(block.fin_en, context.zona_horaria)}</p>
+            <p className="mt-1 text-muted">{block.profesional_nombre ?? "Toda la sucursal"} · {branchDateTime(block.inicio_en, context.zona_horaria)} – {branchDateTime(block.fin_en, context.zona_horaria)}</p>
           </div>
-          {canEdit && <button type="button" disabled={busy} onClick={() => void removeBlock(block)} className="admin-action !text-admin-negative">
+          {canEdit && <button type="button" disabled={busy} onClick={() => void removeBlock(block)} className="admin-action !text-negative">
             <Trash2 aria-hidden="true" size={16} /> Eliminar bloqueo
           </button>}
         </li>)}</ul>}

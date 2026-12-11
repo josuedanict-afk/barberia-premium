@@ -348,3 +348,34 @@
 - El paso 4 agrupa los horarios de Caracas en Mañana y Tarde, con el mediodía en Tarde. Las filas se centran y se ajustan al ancho disponible. El reloj identifica las horas libres, el candado las no disponibles y el check la selección dorada. La disponibilidad sigue llegando del servidor.
 - Framer Motion se carga al abrir el selector. Las horas aparecen de forma escalonada y la selección hace un pulso breve antes de avanzar al resumen. Con movimiento reducido, las horas se muestran de inmediato y la selección avanza sin animación.
 - `npm run build` en `client/` completado con TypeScript estricto. Con disponibilidad simulada, Brave verificó dos horas por fila a 320 px sin desbordamiento, la selección con teclado, el pulso, el regreso desde el resumen y el avance con movimiento reducido en tema claro. El contraste mínimo calculado para los estados evaluados fue de 4.90:1.
+
+## Ticket 53 · Panel del barbero
+
+- Los profesionales entran en `/barber`; administración y recepción usan `/admin`. `BarberDashboard` incluye Mi Día con hora de Caracas y próximo cliente, Mi Agenda, Mis Ganancias y Mi Perfil. Las transiciones, las tarjetas, el pasaporte y el interruptor respetan la preferencia de movimiento reducido.
+- Se aplicó `020_panel_barbero.sql` en PostgreSQL. `GET /api/barber/appointments/today`, `GET /api/barber/appointments/:id/passport` y `PATCH /api/barber/appointments/:id/status` limitan el acceso a las citas propias. El cierre guarda la nota privada en la cita y la incorpora al historial del pasaporte del mismo cliente para ese barbero. La transición, la nota y la auditoría se escriben de forma atómica.
+- `GET/PUT /api/barber/profile` consulta y edita biografía, especialidades y enlaces de Instagram y TikTok. La foto usa `ProfileAvatar` y `POST /api/upload/avatar`. `PUT /api/barber/status` guarda el estado operativo que muestra el interruptor. Ese estado es informativo en el panel. Los huecos de reserva siguen calculándose con los horarios y bloqueos del servidor.
+- `GET /api/barber/stats` devuelve citas y estimaciones del día, cortes finalizados y comisiones del día y de la semana desde el lunes. Los importes usan el precio y porcentaje congelados en la cita. Recepción y administración pueden cobrar después de que el profesional finalice el corte.
+- Builds de raíz y `client/` correctos. `npm test` aprobó 36 pruebas, incluidas privacidad entre profesionales y concurrencia de cierre y cobro. Brave verificó con PostgreSQL el acceso por rol, el descanso tras recargar, el pasaporte, el cierre, las ganancias, los cambios de perfil, la subida de foto y la disponibilidad del cobro en recepción. Se eliminaron los datos temporales.
+
+## Ticket 54 · Alta de barberos y agenda por fecha
+
+- Administración puede usar **Perfil → Agregar Barbero** para registrar nombre, correo, teléfono y contraseña inicial. `POST /api/auth/register` crea en la misma transacción la cuenta, el perfil activo con biografía inicial y comisión del 50 %, y seis turnos de lunes a sábado, de 09:00 a 18:00, en la sucursal del administrador. Se aplicó `021_alta_profesionales.sql`, que también prepara el perfil al cambiar el rol a profesional y conserva los horarios ya configurados.
+- `GET /api/barber/appointments?date=YYYY-MM-DD` consulta la fecha en la zona horaria de la sucursal y usa hoy por defecto. Excluye citas canceladas y solo devuelve citas propias. **Mi Agenda** permite elegir días anteriores o futuros. **Mi Día** consulta `GET /api/barber/appointments/upcoming` para mostrar hasta cinco citas futuras pendientes o confirmadas, en orden cronológico.
+- Builds de raíz y `client/` correctos. `npm test` aprobó 38 pruebas. Brave comprobó el alta desde Perfil, los seis turnos en PostgreSQL, la agenda de hoy y de fechas pasadas y futuras, la exclusión de cancelaciones y la lista de próximas citas.
+
+## Bugfix · Citas pendientes en la agenda de administración
+
+- El filtro inicial de la interfaz mostraba solo el día actual aunque la API devolvía las citas futuras. En la base local había dos citas pendientes futuras y ninguna pendiente para hoy. La Agenda abre en «Hoy y próximas», con estado «Todas». «Hoy» y los campos de fecha permiten acotar el periodo.
+- `GET /api/admin/appointments/today` admite `date` o un rango `from`/`to` en la zona horaria de la sucursal. Devuelve todos los estados del periodo salvo que se envíe `status`. Las citas pendientes conservan la insignia dorada y las futuras permiten confirmación manual.
+- Builds de raíz y `client/` correctos. `npm test` aprobó 38 pruebas, con cobertura del filtrado por fecha y estado y del aislamiento por sucursal. Brave verificó una cita pendiente futura visible al entrar y su cambio a «Confirmada» mediante el diálogo de confirmación manual.
+
+## Cancelación desde las agendas de staff
+
+- Administración y recepción pueden cancelar citas pendientes o confirmadas de su sucursal desde Agenda. El barbero puede cancelar sus citas propias en esos estados desde Mi Agenda mediante `PATCH /api/barber/appointments/:id/cancel`. Antes de iniciar la atención se exige un mínimo de dos horas de anticipación. Una cita en atención solo la puede cancelar administración con motivo obligatorio.
+- La cancelación registra el actor y el motivo en auditoría. Ambas compilaciones y 39 pruebas pasaron. Brave verificó la cancelación de una cita futura desde cada panel.
+
+## Ticket 55 · Paleta Vintage Editorial y cierre de sesión en administración
+
+- Agenda, Finanzas, Caja, Bloqueos, Perfil y los diálogos usan los colores semánticos de la paleta compartida. Los fondos cambian entre espresso y pergamino; tarjetas, tablas, campos y estados responden al tema guardado. Los títulos principales usan Bebas Neue y los comprobantes mantienen la presentación para impresión.
+- «Cerrar sesión» elimina el token de staff y vuelve de inmediato a la landing. La petición de revocación continúa durante la navegación mediante `keepalive`.
+- `npm run build` en `client/` correcto. Brave verificó superficies y campos en ambos temas, las cinco vistas, confirmación manual, cancelación, cobro e impresión. Con una demora simulada de 2.6 segundos en la revocación, el navegador volvió a la landing antes de la respuesta y el token anterior terminó devolviendo HTTP 401.

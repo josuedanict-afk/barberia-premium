@@ -29,16 +29,16 @@ export default function AdminPayments({ token, branch, printReceipt }: { token: 
 
   return <section aria-labelledby="payments-title">
     <h2 id="payments-title" className="mb-6 font-display text-4xl tracking-wide">Finanzas y cobros</h2>
-    {error ? <div className="admin-surface space-y-3 p-5"><p role="alert" className="text-admin-negative">{error}</p>
+    {error ? <div className="admin-surface space-y-3 p-5"><p role="alert" className="text-negative">{error}</p>
       <button onClick={() => { setError(""); setRetry(value => value + 1); }} className="admin-action">Reintentar</button></div>
       : payments === null ? <p role="status">Cargando cobros…</p>
       : payments.length === 0 ? <p>No hay cobros registrados en esta sucursal.</p>
-      : <div tabIndex={0} role="region" aria-label="Historial de cobros" className="admin-surface overflow-x-auto focus-visible:outline-admin-accent">
+      : <div tabIndex={0} role="region" aria-label="Historial de cobros" className="admin-surface overflow-x-auto focus-visible:outline-accent">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-admin-border bg-gold/10 text-xs uppercase tracking-wider text-admin-accent"><tr>
+          <thead className="border-b border-border bg-accent-gold/10 text-xs uppercase tracking-wider text-accent"><tr>
             {["Fecha", "Cliente", "Servicio", "Método", "Monto", "Propina", "Ticket"].map(label => <th scope="col" key={label} className="px-4 py-3">{label}</th>)}
           </tr></thead>
-          <tbody>{payments.map(payment => <tr key={payment.id} className="border-b border-admin-border last:border-0 hover:bg-gold/5">
+          <tbody>{payments.map(payment => <tr key={payment.id} className="border-b border-border last:border-0 hover:bg-accent-gold/5">
             <td className="whitespace-nowrap px-4 py-3">{branchDateTime(payment.pagado_en, payment.zona_horaria)}</td>
             <td className="px-4 py-3">{payment.cliente ?? "—"}</td>
             <td className="px-4 py-3">{payment.servicio ?? "—"}</td>

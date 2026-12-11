@@ -89,6 +89,11 @@ function useCatalog<T>(path: string) {
   return { items, state };
 }
 
+function readStaffPanel() {
+  if (!localStorage.getItem("staff_token")) return null;
+  return localStorage.getItem("staff_panel") === "/barber" ? "/barber" : "/admin";
+}
+
 export default function Landing({ onBook, onBookToday }: Props) {
   const { theme, toggleTheme } = useTheme();
   const landing = useRef<HTMLElement>(null);
@@ -97,10 +102,10 @@ export default function Landing({ onBook, onBookToday }: Props) {
   const [reviewsPaused, setReviewsPaused] = useState(false);
   const [activeSection, setActiveSection] = useState(() => window.location.hash.slice(1));
   const [clientToken, setClientToken] = useState(() => localStorage.getItem("client_token") ?? "");
-  const [staffSession, setStaffSession] = useState(() => Boolean(localStorage.getItem("staff_token")));
+  const [staffPanel, setStaffPanel] = useState(readStaffPanel);
   useEffect(() => {
     // La landing también refleja el cierre de sesión en otra pestaña.
-    const syncStaff = () => setStaffSession(Boolean(localStorage.getItem("staff_token")));
+    const syncStaff = () => setStaffPanel(readStaffPanel());
     window.addEventListener("storage", syncStaff);
     window.addEventListener("pageshow", syncStaff);
     return () => {
@@ -170,8 +175,10 @@ export default function Landing({ onBook, onBookToday }: Props) {
         // El panel necesita encontrar el token antes de validar la sesión al montarse.
         localStorage.removeItem("client_token");
         localStorage.setItem("staff_token", result.token);
-        sessionStorage.setItem("staff_login_notice", "Sesión iniciada. Te llevamos al Panel de Administración.");
-        window.location.assign("/admin");
+        const destination = profile.user.rol === "profesional" ? "/barber" : "/admin";
+        localStorage.setItem("staff_panel", destination);
+        if (destination === "/admin") sessionStorage.setItem("staff_login_notice", "Sesión iniciada. Te llevamos al Panel de Administración.");
+        window.location.assign(destination);
         return;
       }
       if (profile.user.rol !== "cliente") throw new Error("No pudimos identificar el destino de tu cuenta.");
@@ -341,8 +348,8 @@ export default function Landing({ onBook, onBookToday }: Props) {
           ))}
         </div>
         <div className="col-start-2 row-start-1 flex items-center justify-self-end gap-1 sm:gap-3 lg:col-start-3">
-          {staffSession && <a href="/admin" aria-label="Panel de administración" className="rounded px-1.5 py-2 text-center text-xs font-bold text-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:px-3">Panel</a>}
-          {clientToken ? <a href="/client-portal" className="rounded px-1.5 py-2 text-center text-xs font-bold text-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:px-3">Mi Cuenta</a> : !staffSession && <button type="button" onClick={() => { setLoginError(""); setLoginOpen(true); }} className="rounded px-1.5 py-2 text-center text-xs font-bold text-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:px-3">Iniciar Sesión</button>}
+          {staffPanel && <a href={staffPanel} aria-label={staffPanel === "/barber" ? "Panel del barbero" : "Panel de administración"} className="rounded px-1.5 py-2 text-center text-xs font-bold text-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:px-3">Panel</a>}
+          {clientToken ? <a href="/client-portal" className="rounded px-1.5 py-2 text-center text-xs font-bold text-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:px-3">Mi Cuenta</a> : !staffPanel && <button type="button" onClick={() => { setLoginError(""); setLoginOpen(true); }} className="rounded px-1.5 py-2 text-center text-xs font-bold text-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:px-3">Iniciar Sesión</button>}
           <button type="button" onClick={onBook} className="shrink-0 rounded border border-accent-gold bg-accent-gold px-2 py-2 text-xs font-bold uppercase tracking-wider text-on-gold hover:opacity-85 motion-safe:transition-opacity motion-safe:duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-5">Reservar</button>
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>

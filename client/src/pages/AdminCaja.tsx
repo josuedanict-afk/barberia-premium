@@ -32,7 +32,7 @@ export default function AdminCaja({ token, canClose, branch, notify, printReceip
   const difference = cash?.closure ? Number(cash.closure.diferencia)
     : expected !== undefined && validCount ? (Math.round(Number(normalized) * 100) - Math.round(Number(expected) * 100)) / 100 : null;
   const variance = difference === null ? "" : difference < 0 ? "Faltante" : difference > 0 ? "Sobrante" : "Caja cuadrada";
-  const differenceColor = difference === null ? "text-admin-text" : difference < 0 ? "text-admin-negative" : "text-admin-positive";
+  const differenceColor = difference === null ? "text-foreground" : difference < 0 ? "text-negative" : "text-positive";
 
   useEffect(() => {
     if (zone) return;
@@ -92,36 +92,36 @@ export default function AdminCaja({ token, canClose, branch, notify, printReceip
           onChange={event => { setCash(null); setError(""); setCounted(""); setObservation(""); setDate(event.target.value); }} />
       </label>
     </header>
-    {error ? <div className="admin-surface space-y-3 p-5"><p role="alert" className="text-admin-negative">{error}</p>
+    {error ? <div className="admin-surface space-y-3 p-5"><p role="alert" className="text-negative">{error}</p>
       <button type="button" className="admin-action" onClick={() => { setError(""); setRetry(value => value + 1); }}>Reintentar</button>
-    </div> : !cash ? <p role="status" className="text-admin-muted">{date || !zone ? "Cargando caja…" : "Selecciona una fecha para consultar la caja."}</p> : <>
+    </div> : !cash ? <p role="status" className="text-muted">{date || !zone ? "Cargando caja…" : "Selecciona una fecha para consultar la caja."}</p> : <>
       <div className="mb-6 grid gap-3 sm:grid-cols-3">
         {([
-          ["Ingresos totales", amount(cash.closure?.total_cobrado ?? cash.total_cobrado), Wallet, "text-admin-text", "Incluye propinas"],
-          ["Efectivo esperado", amount(expected ?? "0"), Banknote, "text-admin-text", "Cobros en efectivo"],
+          ["Ingresos totales", amount(cash.closure?.total_cobrado ?? cash.total_cobrado), Wallet, "text-foreground", "Incluye propinas"],
+          ["Efectivo esperado", amount(expected ?? "0"), Banknote, "text-foreground", "Cobros en efectivo"],
           ["Diferencia", difference === null ? "—" : amount(difference), Scale, differenceColor, variance],
         ] as const).map(([label, value, Icon, color, hint], index) =>
           <motion.div key={label} initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
             transition={{ duration: reduced ? 0 : 0.22, delay: reduced ? 0 : index * 0.045 }} className="admin-surface min-w-0 p-4 sm:p-5">
-            <p className="flex items-center gap-2 text-sm font-bold text-admin-muted"><Icon aria-hidden="true" size={18} className="shrink-0 text-admin-accent" />{label}</p>
+            <p className="flex items-center gap-2 text-sm font-bold text-muted"><Icon aria-hidden="true" size={18} className="shrink-0 text-accent" />{label}</p>
             <p aria-live={label === "Diferencia" ? "polite" : undefined} className={`mt-3 break-words font-display text-3xl leading-none tabular-nums xl:text-4xl ${color}`}>{value}</p>
-            {hint && <p className={`mt-2 text-xs ${label === "Diferencia" ? color : "text-admin-muted"}`}>{hint}</p>}
+            {hint && <p className={`mt-2 text-xs ${label === "Diferencia" ? color : "text-muted"}`}>{hint}</p>}
           </motion.div>)}
       </div>
 
       <div className="grid items-start gap-4 xl:grid-cols-2">
         <section className="admin-surface p-5"><h3 className="font-display text-2xl tracking-wide">Cobros por método</h3>
-          {cash.methods.length === 0 ? <p className="mt-4 text-sm text-admin-muted">No hay cobros para esta fecha.</p>
-            : <ul className="mt-2 divide-y divide-admin-border">{cash.methods.map(method =>
+          {cash.methods.length === 0 ? <p className="mt-4 text-sm text-muted">No hay cobros para esta fecha.</p>
+            : <ul className="mt-2 divide-y divide-border">{cash.methods.map(method =>
               <li key={method.metodo} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                <div><p className="font-bold">{paymentMethods[method.metodo] ?? method.metodo}</p><p className="text-admin-muted">{method.cantidad} {method.cantidad === 1 ? "cobro" : "cobros"}</p></div>
-                <div className="text-right tabular-nums"><p>{amount(method.monto)}</p><p className="text-xs text-admin-muted">Propinas {amount(method.propinas)}</p></div>
+                <div><p className="font-bold">{paymentMethods[method.metodo] ?? method.metodo}</p><p className="text-muted">{method.cantidad} {method.cantidad === 1 ? "cobro" : "cobros"}</p></div>
+                <div className="text-right tabular-nums"><p>{amount(method.monto)}</p><p className="text-xs text-muted">Propinas {amount(method.propinas)}</p></div>
               </li>)}</ul>}
         </section>
         <section className="admin-surface p-5">
           <h3 className="font-display text-2xl tracking-wide">{cash.closure ? "Cierre registrado" : "Cierre de caja"}</h3>
           {cash.closure ? <>
-            <p className="mt-2 text-sm text-admin-muted">{branchDateTime(cash.closure.cerrado_en, zone)} · Contado {amount(cash.closure.efectivo_contado)}</p>
+            <p className="mt-2 text-sm text-muted">{branchDateTime(cash.closure.cerrado_en, zone)} · Contado {amount(cash.closure.efectivo_contado)}</p>
             <button type="button" className="admin-action mt-5" onClick={() => { if (cash.closure) printClosure(cash.closure); }}>
               <Printer aria-hidden="true" size={17} /> Imprimir ticket
             </button>
@@ -130,10 +130,10 @@ export default function AdminCaja({ token, canClose, branch, notify, printReceip
               <input className="admin-input text-lg tabular-nums" inputMode="decimal" value={counted} placeholder="0,00" required maxLength={13}
                 aria-invalid={Boolean(counted) && !validCount} onChange={event => setCounted(event.target.value)} />
             </label>
-            {!!counted && !validCount && <p className="text-sm text-admin-negative">Usa un importe positivo o cero, con hasta dos decimales.</p>}
+            {!!counted && !validCount && <p className="text-sm text-negative">Usa un importe positivo o cero, con hasta dos decimales.</p>}
             <label className="grid gap-2 text-sm font-bold">Observación<textarea className="admin-input" rows={2} maxLength={1000} value={observation} onChange={event => setObservation(event.target.value)} /></label>
             <button type="submit" disabled={!validCount || saving} className="admin-primary justify-self-start"><LockKeyhole aria-hidden="true" size={16} />{saving ? "Cerrando…" : "Cerrar caja"}</button>
-          </form> : <p className="mt-3 text-sm text-admin-muted">El cierre lo registra administración.</p>}
+          </form> : <p className="mt-3 text-sm text-muted">El cierre lo registra administración.</p>}
         </section>
       </div>
     </>}
