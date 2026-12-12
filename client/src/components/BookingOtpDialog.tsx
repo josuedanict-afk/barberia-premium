@@ -1,3 +1,4 @@
+import { TapButton } from "./TapButton";
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import SheetCloseButton from "./SheetCloseButton";
 
@@ -35,11 +36,11 @@ export default function BookingOtpDialog({ contact, busy, error, toast, onClose,
         value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} aria-invalid={Boolean(error)}
         className="w-full rounded-xl border border-muted/60 bg-background px-4 py-2 text-center text-xl tracking-[0.35em] focus-visible:outline-accent md:rounded md:border-muted md:py-3 md:text-2xl" />
       {error && <p role="alert" className="text-sm text-negative">{error}</p>}
-      <button type="submit" disabled={busy || code.length !== 6} className="min-h-11 w-full rounded-xl bg-accent-gold px-4 py-2 text-sm font-bold text-on-gold disabled:opacity-50 md:rounded md:px-5 md:py-3 md:text-base">
+      <TapButton type="submit" disabled={busy || code.length !== 6} className="min-h-11 w-full rounded-xl bg-accent-gold px-4 py-2 text-sm font-bold text-on-gold disabled:opacity-50 md:rounded md:px-5 md:py-3 md:text-base">
         {busy ? "Procesando…" : "Verificar y confirmar cita"}
-      </button>
+      </TapButton>
       <div className="flex flex-wrap justify-between gap-x-2 text-xs md:gap-4 md:text-sm">
-        <button type="button" disabled={busy} onClick={onClose} className="min-h-11 text-muted hover:text-accent md:min-h-0">Volver a mis datos</button>
+        <TapButton type="button" disabled={busy} onClick={onClose} className="min-h-11 text-muted hover:text-accent md:min-h-0">Volver a mis datos</TapButton>
         <button type="button" disabled={busy} onClick={onResend} className="min-h-11 text-accent hover:underline md:min-h-0">Solicitar otro código</button>
       </div>
     </form>

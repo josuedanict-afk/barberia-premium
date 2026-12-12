@@ -433,3 +433,39 @@
 - En el portal del cliente, las pestañas son más discretas. Las citas presentan servicio y fecha en la misma línea cuando hay espacio y el Pasaporte de Estilo muestra sus campos en dos columnas. En el panel del barbero, «Mi Día» reúne los indicadores para dejar la próxima cita a la vista. La agenda compacta el selector de fecha y la barra inferior mide 57 px más el área segura.
 - Las tarjetas móviles usan radios más amplios, bordes suaves y sombras discretas. Las hojas inferiores usan menos relleno y añaden un cierre de 44 px cuando no tenían uno en el encabezado.
 - `npm run build` pasó en `client/`. Brave comparó ambas compilaciones a 320 px con los mismos datos simulados, con movimiento reducido y con animaciones activas. En esa prueba, una tarjeta de servicio pasó de 160 a 74 px y el pasaporte de 413 a 187 px. Se verificaron las vistas y diálogos sin desbordamiento horizontal y la disposición de la reserva en escritorio.
+
+## Ticket 65 · Refinamiento móvil y animaciones de scroll
+
+- El Hero móvil funde la fotografía con el fondo. La navegación móvil abre un panel lateral con fondo desenfocado, cierre con Escape y bloqueo del desplazamiento de la página.
+- Framer Motion revela las secciones bajo el Hero una sola vez al entrar el 20 % en pantalla, con 20 px de desplazamiento y 500 ms de duración. Servicios y Equipo escalonan las tarjetas cada 80 ms.
+- Servicios tiene márgenes de texto asimétricos. Los rombos centrados ganan espacio vertical y WhatsApp pasa de 64 a 57,6 px en móvil. La galería revela el título al tocar la imagen y aplica un zoom de 1,03. Los botones principales de la portada y la reserva se comprimen a 0,96 al pulsarlos. El movimiento reducido conserva los títulos sin zoom y muestra el contenido de inmediato.
+- Pasó `npm run build` en `client/`. Vite advierte que el paquete principal pesa 602,44 kB antes de gzip. Brave con datos simulados a 320 × 568 px verificó el menú, las cinco secciones solicitadas y la galería con y sin movimiento reducido. La foto comienza a 403 px y no hubo desbordamiento horizontal. A 1280 px se comprobó la navegación de escritorio y el botón de WhatsApp de 64 px.
+
+## Ticket 66 · Confirmación de reserva
+
+- El paso 5 presenta el recordatorio de confirmación como una nota con reloj. La tarjeta muestra servicio, barbero y fecha en filas separadas, con la hora de Caracas debajo de la fecha. Se eliminó el resumen duplicado del encabezado.
+- El formulario usa los colores del tema, foco dorado y etiquetas discretas. Conserva el título móvil de 30 px y los campos de 48 px. La barra inferior incorpora sombra superior y el botón mantiene el dorado sólido, el texto oscuro y la respuesta táctil de TapButton. Se conserva el bloqueo del envío hasta que los datos sean válidos.
+- Pasó `npm run build` en `client/` con el aviso de tamaño del paquete principal (603,96 kB). Brave a 320 px en modo claro y oscuro verificó el resumen, el foco, el bloqueo con email inválido y el flujo de invitado hasta la pantalla de éxito con API y código simulados, sin desbordamiento horizontal. El contraste del texto del botón fue de 8,04 a 1.
+
+## Ticket 67 · Acceso móvil y portal del cliente
+
+- El acceso y el registro reducen el espaciado y sitúan el cambio de formulario junto al botón principal. A 400 px de alto o menos, los campos se distribuyen en dos columnas. El diálogo admite desplazamiento interno si aparecen errores o se reduce el espacio disponible.
+- Las pestañas del portal usan una píldora dorada y transiciones de Framer Motion sin rebote. El pasaporte tiene degradado, textura, brillo de entrada y bloques para el barbero favorito y el campo conjunto de alergias y notas. Las citas separan los datos del servicio y la fecha con una línea perforada. El perfil incorpora un avatar de 144 px en móvil, anillo dorado y campos adaptados a cada tema.
+- Pasó `npm run build` en `client/` con el aviso de Vite por el paquete principal de 603,96 kB. Brave verificó ambos formularios iniciales sin desplazamiento en nueve tamaños, con movimiento normal y reducido. A 320 × 320 px el acceso midió 232 px y el registro 296 px. A 320 × 568 px midieron 330 y 512 px. Con datos simulados se probaron navegación por teclado, apertura y cierre de cancelación, edición del pasaporte sin guardar, perfil y cambio de tema. No se probó el teclado virtual de un dispositivo físico.
+
+## Portal del cliente · Reserva directa y colores compartidos
+
+- «Explorar servicios» abre la reserva en el selector de servicios y conserva la sesión. «Volver a mis citas» regresa al portal y actualiza el listado. Se mantiene la opción de repetir una cita anterior.
+- El portal usa la paleta clara y oscura de administración y barbería, sus insignias de estado y el dorado para la acción principal.
+- Pasó `npm run build` en `client/`. Brave verificó la entrada y el regreso a 320 px en tema oscuro y 1100 px en tema claro, sin desbordamiento en las tres pestañas. En móvil se completó la reserva con sesión y API simuladas.
+
+## Ticket 68 · Acciones del Hero
+
+- Se retiró «Ver disponibilidad para hoy». El botón dorado «Reservar cita» abre la selección de servicio. El enlace secundario «Descubre la experiencia» lleva una flecha hacia abajo y usa Lenis o desplazamiento nativo según el dispositivo. Ambas acciones quedan centradas con 24 px de separación.
+- La entrada animada se aplica al contenido de Experiencia para mantener estable el destino del enlace. Con movimiento reducido el salto es inmediato.
+- Pasó `npm run build` en `client/` con el aviso de tamaño del paquete principal (604 kB). En Brave a 320 y 1280 px, con y sin movimiento reducido, se verificaron las dos acciones, la alineación y el acceso al catálogo simulado. El ancla quedó a 64 px del borde superior en móvil y a 56 px en escritorio en ambos modos.
+
+## Ticket 69 · Alineación del Hero en escritorio
+
+- Desde 1024 px, el botón y el enlace se alinean a la izquierda con el título y el párrafo. El margen superior pasa de 32 a 24 px y la separación entre acciones de 24 a 16 px. Se conservan los tamaños, colores y la disposición centrada por debajo de 1024 px.
+- Brave midió el mismo borde izquierdo para los cuatro elementos a 1024, 1280 y 1440 px, y el mismo centro a 320, 768 y 1023 px. Pasó `npm run build` en `client/` con el aviso de Vite por el paquete principal de 604,04 kB.

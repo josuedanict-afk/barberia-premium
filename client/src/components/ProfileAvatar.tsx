@@ -60,7 +60,7 @@ export default function ProfileAvatar({ name, url, token, onChange, onUnauthoriz
 
   return <div className={`flex min-w-0 items-center gap-3 ${stacked ? "flex-col text-center" : "flex-wrap"}`}>
     <div className={`grid shrink-0 place-items-center overflow-hidden rounded-full border border-accent/70 bg-card font-display tracking-wide text-accent
-      ${stacked ? "h-28 w-28 text-4xl sm:h-32 sm:w-32" : "h-16 w-16 text-3xl sm:h-20 sm:w-20"}`}>
+      ${stacked ? "my-2 size-36 text-5xl ring-2 ring-accent-gold ring-offset-4 ring-offset-card sm:size-40" : "h-16 w-16 text-3xl sm:h-20 sm:w-20"}`}>
       {source && failed !== source ? <img src={source} alt={preview ? "Vista previa de tu foto" : "Tu foto de perfil"}
         className="h-full w-full object-cover" loading="lazy" onError={() => {
           setFailed(source);

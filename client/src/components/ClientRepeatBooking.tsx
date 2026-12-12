@@ -36,7 +36,7 @@ export default function ClientRepeatBooking({ serviceId, professionalId, onExit 
   }, [serviceId, professionalId, retry]);
 
   if (resolved) return <Booking {...resolved} onExit={onExit} exitLabel="Volver a mis citas" />;
-  return <main className="client-shell min-h-screen bg-admin-bg px-4 py-12 text-admin-text">
+  return <main className="client-shell min-h-screen bg-background px-4 py-12 text-foreground">
     <div className="admin-surface mx-auto max-w-md space-y-4 p-6">
       <p role={error ? "alert" : "status"}>{error ? "No pudimos consultar el catálogo para repetir la reserva." : "Consultando el servicio y el barbero…"}</p>
       <div className="flex flex-wrap gap-2">

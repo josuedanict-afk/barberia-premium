@@ -15,12 +15,9 @@ function App() {
   if (window.location.pathname === "/tv") return <TVMode />;
   if (window.location.pathname === "/client-portal") return <Suspense fallback={<p role="status" className="p-6">Cargando tu cuenta…</p>}><ClientPortal /></Suspense>;
   if (window.location.pathname.startsWith("/manage/")) return <ManageAppointment token={window.location.pathname.slice(8)} />;
-  const [bookingMode, setBookingMode] = useState<"standard" | "today" | null>(null);
-
-  // El modo de entrada solo determina la fecha inicial del calendario.
-  if (bookingMode) return <Booking preselectToday={bookingMode === "today"} onExit={() => setBookingMode(null)} />;
-
-  return <Landing onBook={() => setBookingMode("standard")} onBookToday={() => setBookingMode("today")} />;
+  const [bookingOpen, setBookingOpen] = useState(false);
+  if (bookingOpen) return <Booking onExit={() => setBookingOpen(false)} />;
+  return <Landing onBook={() => setBookingOpen(true)} />;
 }
 
 export default App;

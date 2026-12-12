@@ -1,11 +1,13 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { motion, useReducedMotion } from "framer-motion";
-import { ArrowUpRight, CalendarDays, LogOut, Moon, Scissors, Sun, UserRound } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowUpRight, CalendarDays, CalendarPlus, LogOut, Moon, Scissors, Sun, UserRound } from "lucide-react";
 import { AppointmentGroup, AppointmentSkeleton, CancelAppointmentDialog, canCancel } from "../components/ClientAppointments";
 import { PersonalProfile, StylePassport } from "../components/ClientProfileForms";
 import ClientRepeatBooking from "../components/ClientRepeatBooking";
 import ProfileAvatar from "../components/ProfileAvatar";
 import { ClientApiError, clientJson, type ClientAppointment, type ClientProfile, type ProfileChanges } from "../lib/clientPortal";
+import Booking from "./Booking";
+import { TapButton, useMotionAllowed } from "../components/TapButton";
 import { useTheme } from "../lib/useTheme";
 import { useFocusRefresh } from "../lib/useFocusRefresh";
 import { cancellationDeadlineError, cancellationWindow } from "../lib/appointmentCancellation";
@@ -24,7 +26,8 @@ function authRejected(error: unknown) {
 
 export default function ClientPortal() {
   const { theme, toggleTheme } = useTheme();
-  const reduced = useReducedMotion();
+  const reduced = !useMotionAllowed();
+  const transition = { type: "tween", duration: reduced ? 0 : 0.32, ease: [0.16, 1, 0.3, 1] } as const;
   const [token, setToken] = useState(() => localStorage.getItem("client_token") ?? "");
   const [profile, setProfile] = useState<ClientProfile | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(Boolean(token));
@@ -35,13 +38,13 @@ export default function ClientPortal() {
   const [appointmentError, setAppointmentError] = useState("");
   const [appointmentRetry, setAppointmentRetry] = useState(0);
   const [tab, setTab] = useState<Tab>("appointments");
-  const [repeat, setRepeat] = useState<ClientAppointment | null>(null);
+  const [booking, setBooking] = useState<"new" | ClientAppointment | null>(null);
   const [cancelTarget, setCancelTarget] = useState<ClientAppointment | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [now, setNow] = useState(Date.now);
   const signedIn = profile !== null;
-  const focusRefresh = useFocusRefresh(signedIn && tab === "appointments" && !repeat && !cancelling);
+  const focusRefresh = useFocusRefresh(signedIn && tab === "appointments" && !booking && !cancelling);
 
   function endSession() {
     if (localStorage.getItem("client_token") === token) localStorage.removeItem("client_token");
@@ -103,7 +106,7 @@ export default function ClientPortal() {
   }, [token, profileRetry]);
 
   useEffect(() => {
-    if (!signedIn || !token || repeat || cancelling || tab !== "appointments") return;
+    if (!signedIn || !token || booking || cancelling || tab !== "appointments") return;
     const controller = new AbortController();
     clientJson<{ appointments: ClientAppointment[] }>("/api/me/appointments", token, { signal: controller.signal })
       .then(data => {
@@ -117,10 +120,10 @@ export default function ClientPortal() {
         else setAppointmentError("No pudimos cargar tus citas. Inténtalo de nuevo.");
       });
     return () => controller.abort();
-  }, [token, signedIn, appointmentRetry, repeat, cancelling, tab, focusRefresh]);
+  }, [token, signedIn, appointmentRetry, booking, cancelling, tab, focusRefresh]);
 
   useEffect(() => {
-    if (!signedIn || tab !== "appointments" || repeat || !appointments?.length) return;
+    if (!signedIn || tab !== "appointments" || booking || !appointments?.length) return;
     // El botón se deshabilita al cruzar su plazo aunque la vista siga abierta.
     const nextDeadline = appointments.reduce((next, item) => {
       const expires = Date.parse(item.inicio_en) - cancellationWindow + 1;
@@ -128,7 +131,7 @@ export default function ClientPortal() {
     }, now + 30_000);
     const timer = setTimeout(() => setNow(Date.now()), Math.max(0, nextDeadline - Date.now()));
     return () => clearTimeout(timer);
-  }, [signedIn, tab, repeat, appointments, now]);
+  }, [signedIn, tab, booking, appointments, now]);
 
   async function save(changes: ProfileChanges, success: string) {
     if (savingProfile) return null;
@@ -183,19 +186,23 @@ export default function ClientPortal() {
     document.getElementById(`client-tab-${next}`)?.focus();
   }
 
-  if (repeat) return <ClientRepeatBooking serviceId={repeat.servicio_id} professionalId={repeat.profesional_id} onExit={() => {
-    setAppointmentError(""); setRepeat(null);
-  }} />;
+  function returnToAppointments() {
+    setAppointmentError("");
+    setBooking(null);
+  }
+
+  if (booking === "new") return <Booking onExit={returnToAppointments} exitLabel="Volver a mis citas" />;
+  if (booking) return <ClientRepeatBooking serviceId={booking.servicio_id} professionalId={booking.profesional_id} onExit={returnToAppointments} />;
 
   const upcoming = appointments?.filter(item => Date.parse(item.inicio_en) > now).reverse() ?? [];
   const history = appointments?.filter(item => Date.parse(item.inicio_en) <= now) ?? [];
   const ThemeIcon = theme === "dark" ? Sun : Moon;
   const themeLabel = theme === "dark" ? "Activar tema claro" : "Activar tema oscuro";
 
-  return <main className="client-shell min-h-screen bg-admin-bg px-4 py-4 font-sans text-admin-text sm:px-6 md:py-6 lg:px-8">
+  return <main className="client-shell min-h-screen bg-background px-4 py-4 font-sans text-foreground sm:px-6 md:py-6 lg:px-8">
     <div className="mx-auto max-w-6xl">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-admin-border/50 pb-2 md:gap-3 md:border-admin-border md:pb-4">
-        <a href="/" className="flex items-center gap-2 font-display text-xl tracking-widest text-admin-accent focus-visible:outline-admin-accent sm:text-2xl">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2 md:gap-3 md:border-border md:pb-4">
+        <a href="/" className="flex items-center gap-2 font-display text-xl tracking-widest text-accent focus-visible:outline-accent sm:text-2xl">
           <Scissors aria-hidden="true" size={21} strokeWidth={1.5} /> Barbería Premium
         </a>
         <div className="flex flex-wrap items-center gap-2">
@@ -211,10 +218,10 @@ export default function ClientPortal() {
           </button>}
         </div>
       </header>
-      {toast && <div role={toast.kind === "error" ? "alert" : "status"} className={`admin-surface vip-toast fixed inset-x-4 top-4 z-[70] p-4 text-sm sm:left-auto sm:right-6 sm:max-w-sm ${toast.kind === "error" ? "text-admin-negative" : "text-admin-positive"}`}>{toast.message}</div>}
+      {toast && <div role={toast.kind === "error" ? "alert" : "status"} className={`admin-surface vip-toast fixed border-l-2 inset-x-4 top-4 z-[70] p-4 text-sm sm:left-auto sm:right-6 sm:max-w-sm ${toast.kind === "error" ? "border-l-accent-oxblood text-negative" : "border-l-accent-sage text-positive"}`}>{toast.message}</div>}
       <div className="mx-auto max-w-4xl py-3 text-left md:py-12 md:text-center">
-        <p className="text-xs font-bold uppercase tracking-[0.24em] text-admin-accent">Mi cuenta</p>
-        <h1 className="mt-1.5 break-words font-display text-3xl leading-none tracking-wide md:mt-3 md:text-7xl">
+        <p className="text-xs font-bold uppercase tracking-[0.24em] text-accent">Mi cuenta</p>
+        <h1 className="mt-1.5 break-words font-editorial text-3xl italic leading-tight md:mt-3 md:text-5xl">
           {profile ? <>Hola, {profile.nombre.trim().split(/\s+/)[0]}</> : "Portal del cliente"}
         </h1>
       </div>
@@ -226,37 +233,43 @@ export default function ClientPortal() {
         </div>
       </div> : <>
         <div role="tablist" aria-label="Secciones de mi cuenta"
-          className="mb-3 flex max-w-full gap-1 overflow-x-auto overscroll-x-contain whitespace-nowrap border-b border-admin-border/50 px-1 motion-safe:scroll-smooth md:mb-7 md:justify-center md:gap-2 md:border-admin-border md:pb-3">
-          {tabs.map(([id, label, Icon], index) => <button key={id} type="button" id={`client-tab-${id}`} role="tab" aria-selected={tab === id}
+          className="mx-auto mb-6 grid max-w-xl grid-cols-3 rounded-full border border-border/60 bg-card p-1 shadow-sm md:mb-9 md:grid-cols-[1fr_1.4fr_1fr]">
+          {tabs.map(([id, label, Icon], index) => <motion.button layout="position" transition={transition} whileTap={reduced ? undefined : { scale: 0.96 }} key={id} type="button" id={`client-tab-${id}`} role="tab" aria-selected={tab === id}
             aria-controls="client-tab-panel" aria-label={label} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} onKeyDown={event => moveTab(event, index)}
-            className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-2 py-1.5 text-left text-xs font-bold focus-visible:outline-admin-accent md:gap-2 md:rounded md:border md:px-3 md:py-2 md:text-sm
-              ${tab === id ? "border-admin-accent text-admin-accent md:border-gold md:bg-gold/20" : "border-transparent text-admin-muted hover:bg-gold/10 hover:text-admin-text"}`}>
-            <Icon aria-hidden="true" size={17} strokeWidth={1.5} className="size-3.5 shrink-0 md:size-[17px]" />
+            className={`relative isolate inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full text-xs font-bold focus-visible:outline-accent sm:text-sm
+              ${tab === id ? "text-on-gold" : "text-muted hover:text-foreground"}`}>
+            {tab === id && <motion.span aria-hidden="true" layoutId={reduced ? undefined : "portal-tab"}
+              transition={transition} className="absolute inset-0 -z-10 rounded-full bg-accent-gold" />}
+            <Icon aria-hidden="true" size={17} strokeWidth={1.5} className="hidden sm:block" />
             <span className="md:hidden">{id === "passport" ? "Pasaporte" : label}</span>
             <span className="hidden md:inline">{label}</span>
-          </button>)}
+          </motion.button>)}
         </div>
         <section id="client-tab-panel" role="tabpanel" aria-labelledby={`client-tab-${tab}`}>
-          <motion.div key={tab} initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: reduced ? 0 : 0.3 }}>
-            {tab === "appointments" && <div className="space-y-4 md:space-y-8">
-              <div className="flex flex-wrap items-center justify-between gap-2 md:gap-3">
-                <h2 className="font-display text-xl tracking-wide md:text-3xl">Mis citas</h2>
-                <a href="/" className="admin-action min-h-11 text-xs md:min-h-10 md:text-sm">Explorar servicios <ArrowUpRight aria-hidden="true" size={16} /></a>
-              </div>
-              {appointmentError ? <div className="admin-surface space-y-3 p-5">
-                <p role="alert" className="text-admin-negative">{appointmentError}</p>
-                <button type="button" className="admin-action" onClick={() => { setAppointmentError(""); setAppointmentRetry(value => value + 1); }}>Reintentar</button>
-              </div> : appointments === null ? <AppointmentSkeleton /> : <>
-                <AppointmentGroup items={upcoming} past={false} now={now} onRepeat={setRepeat} onCancel={setCancelTarget} />
-                <AppointmentGroup items={history} past now={now} onRepeat={setRepeat} onCancel={setCancelTarget} />
-              </>}
-            </div>}
-            {tab === "passport" && <StylePassport profile={profile} save={save} saving={savingProfile} />}
-            {tab === "profile" && <PersonalProfile profile={profile} save={save} saving={savingProfile}
-              avatar={<ProfileAvatar layout="stacked" name={profile.nombre} url={profile.avatar_url} token={token} onUnauthorized={endSession}
-                onChange={url => { if (localStorage.getItem("client_token") === token) setProfile(current => current && { ...current, avatar_url: url }); }} />} />}
-          </motion.div>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div key={tab} initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, transition: { duration: reduced ? 0 : 0.12, ease: "easeOut" } }} transition={transition}>
+              {tab === "appointments" && <div className="space-y-4 md:space-y-8">
+                <div className="flex flex-wrap items-center justify-between gap-2 md:gap-3">
+                  <h2 className="font-editorial text-2xl italic md:text-3xl">Mis citas</h2>
+                  <TapButton type="button" onClick={() => setBooking("new")} className="admin-primary min-h-11 px-3 text-xs md:text-sm">
+                    <CalendarPlus aria-hidden="true" size={17} /> Explorar servicios
+                  </TapButton>
+                </div>
+                {appointmentError ? <div className="admin-surface space-y-3 p-5">
+                  <p role="alert" className="text-negative">{appointmentError}</p>
+                  <button type="button" className="admin-action" onClick={() => { setAppointmentError(""); setAppointmentRetry(value => value + 1); }}>Reintentar</button>
+                </div> : appointments === null ? <AppointmentSkeleton /> : <>
+                  <AppointmentGroup items={upcoming} past={false} now={now} onRepeat={setBooking} onCancel={setCancelTarget} />
+                  <AppointmentGroup items={history} past now={now} onRepeat={setBooking} onCancel={setCancelTarget} />
+                </>}
+              </div>}
+              {tab === "passport" && <StylePassport profile={profile} save={save} saving={savingProfile} />}
+              {tab === "profile" && <PersonalProfile profile={profile} save={save} saving={savingProfile}
+                avatar={<ProfileAvatar layout="stacked" name={profile.nombre} url={profile.avatar_url} token={token} onUnauthorized={endSession}
+                  onChange={url => { if (localStorage.getItem("client_token") === token) setProfile(current => current && { ...current, avatar_url: url }); }} />} />}
+            </motion.div>
+          </AnimatePresence>
         </section>
       </>}
     </div>

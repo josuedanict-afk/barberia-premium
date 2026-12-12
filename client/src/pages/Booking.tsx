@@ -1,6 +1,7 @@
+import { TapButton } from "../components/TapButton";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { gsap } from "gsap";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, CalendarDays, Clock, Scissors, UserRound } from "lucide-react";
 import BookingCalendar from "../components/BookingCalendar";
 import BookingOtpDialog from "../components/BookingOtpDialog";
 import { BarberChoices, ServiceChoices, type Service, type Professional } from "../components/BookingChoices";
@@ -14,6 +15,9 @@ export type BookingSelection = { service: Service; professional?: Professional }
 type Props = { onExit: () => void; preselectToday?: boolean; selection?: BookingSelection; notice?: string; exitLabel?: string };
 type ClientProfile = { nombre: string; rol: string };
 const primary = "rounded-xl bg-gold px-4 py-2 text-sm font-bold text-carbon hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold motion-safe:transition-opacity disabled:cursor-not-allowed disabled:opacity-50 md:rounded-[4px] md:px-6 md:py-3 md:text-base";
+const reviewLabel = "mb-1.5 block text-sm uppercase tracking-wider text-muted";
+const reviewInput = "h-12 w-full rounded-xl border border-border bg-background/50 px-4 text-base text-foreground placeholder:text-muted aria-invalid:border-negative focus:!border-accent-gold focus:outline-none focus:ring-2 focus:ring-accent/40 motion-safe:transition-colors md:rounded";
+const reviewButton = "min-h-12 rounded-xl bg-accent-gold px-6 py-3 font-bold text-on-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent disabled:cursor-not-allowed md:rounded";
 const phonePattern = /^\+?[0-9 ()-]{7,30}$/;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SlotChoices = lazy(() => import("../components/SlotChoices"));
@@ -284,23 +288,23 @@ function Booking({ onExit, preselectToday = false, selection, notice, exitLabel 
         </dl>
         <p className="mt-7 text-sm leading-relaxed text-cream/70">Si necesitas cancelar, hazlo con 2 horas de anticipación. Tienes 10 minutos de cortesía al llegar.</p>
         <a href={`/manage/${encodeURIComponent(appointment.token_gestion)}`} className="mt-4 block text-gold underline underline-offset-4">Abre y guarda el enlace para confirmar tu cita</a>
-        <button type="button" onClick={onExit} className={primary + " mt-8"}>{exitLabel}</button>
+        <TapButton type="button" onClick={onExit} className={primary + " mt-8"}>{exitLabel}</TapButton>
       </section>
     </main>
   );
 
   const titles = ["", "ELIGE TU SERVICIO", "ELIGE TU PROFESIONAL", "ELIGE LA FECHA", "ELIGE LA HORA", "REVISA TU RESERVA"];
-  const accent = step === 4 ? "text-accent" : "text-gold";
+  const accent = step >= 4 ? "text-accent" : "text-gold";
   return (
-    <main className={`booking-shell ${getTheme()} min-h-screen overflow-x-clip font-sans ${step === 4 ? "booking-time bg-background text-foreground" : "bg-carbon text-cream"}`}>
+    <main className={`booking-shell ${getTheme()} min-h-screen overflow-x-clip font-sans ${step === 4 ? "booking-time bg-background text-foreground" : step === 5 ? "bg-background text-foreground" : "bg-carbon text-cream"}`}>
       <div className="mobile-bottom-space mx-auto flex min-h-screen w-full max-w-lg flex-col px-4 pt-2 md:max-w-4xl md:py-12">
         <header>
           <div className="flex items-center justify-between gap-4">
-            <button type="button" disabled={leaving || submitting} onClick={goBack} aria-label={step === 1 ? exitLabel : "Volver atrás"}
+            <TapButton type="button" disabled={leaving || submitting} onClick={goBack} aria-label={step === 1 ? exitLabel : "Volver atrás"}
               className="order-first inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-gold/25 px-3 py-2 text-xs hover:border-gold focus-visible:outline-accent md:order-last md:rounded md:border-gold/50 md:px-4 md:text-sm">
               <ArrowLeft aria-hidden="true" size={16} className="md:hidden" /><span className="md:hidden">Volver</span>
               <span className="hidden md:inline">{step === 1 ? exitLabel : "Volver atrás"}</span>
-            </button>
+            </TapButton>
             <button type="button" disabled={submitting} onClick={onExit} className={`min-w-0 break-words text-right font-display text-xl tracking-wider md:text-2xl ${accent}`}>Barbería Premium</button>
           </div>
           <div className={`mt-2.5 h-1 overflow-hidden rounded md:mt-5 md:bg-cream/15 ${step === 4 ? "bg-foreground/10" : "bg-cream/10"}`}
@@ -312,7 +316,7 @@ function Booking({ onExit, preselectToday = false, selection, notice, exitLabel 
           <div className="mb-4 text-center md:mb-8">
             <p className={`text-xs font-bold uppercase tracking-[0.25em] ${accent}`}>Reserva · Paso {step} de 5</p>
             <h1 id="booking-title" tabIndex={-1} ref={heading} className="mt-1.5 font-display text-3xl leading-none outline-none md:mt-2 md:text-5xl lg:text-7xl">{titles[step]}</h1>
-            {step > 1 && <p className={`mt-1.5 break-words text-xs md:mt-3 md:text-base ${step === 4 ? "text-muted" : "text-cream/75"}`}>{service?.nombre}{step > 2 && " · " + (professional?.nombre ?? "Cualquiera disponible")}</p>}
+            {step > 1 && step < 5 && <p className={`mt-1.5 break-words text-xs md:mt-3 md:text-base ${step === 4 ? "text-muted" : "text-cream/75"}`}>{service?.nombre}{step > 2 && " · " + (professional?.nombre ?? "Cualquiera disponible")}</p>}
             {notice && step <= 2 && <p role="status" className="mt-4 text-sm text-gold">{notice}</p>}
           </div>
           {step <= 2 && catalogState === "loading" && <div className="grid gap-2.5 md:grid-cols-2 md:gap-4 lg:grid-cols-3" aria-label="Cargando opciones">{[1, 2, 3].map((item) => <div key={item} className="min-h-20 rounded-xl border border-gold/15 bg-cream/5 p-4 md:h-44 md:rounded-[4px] md:p-6"><div className="h-5 w-2/3 rounded bg-cream/10 motion-safe:animate-pulse md:h-7" /><div className="mt-2 h-3 w-1/2 rounded bg-cream/10 motion-safe:animate-pulse md:mt-6 md:h-4" /></div>)}</div>}
@@ -343,28 +347,88 @@ function Booking({ onExit, preselectToday = false, selection, notice, exitLabel 
                   choose={slot => { setTime(slot); setError(""); if (!mobile) nextStep[4](); }} />
               </Suspense>}
               {availableTimes.size === 0 && <div className="mt-6 text-center"><p>No quedan horarios libres para esta fecha.</p>
-                <button type="button" className={primary + " mt-4"} onClick={goBack}>Elegir otro día</button></div>}
+                <TapButton type="button" className={primary + " mt-4"} onClick={goBack}>Elegir otro día</TapButton></div>}
             </>}
           </>}
-          {step === 5 && <p className="mx-auto mb-3 max-w-xl rounded-xl border border-negative/25 bg-card p-3 text-xs font-bold text-negative md:mb-5 md:rounded md:border-negative/40 md:p-4 md:text-sm">
-            Recuerda confirmar tu cita 30 minutos antes; de lo contrario, se cancelará automáticamente.
-            Tendrás 10 minutos desde la solicitud para responder.
-          </p>}
-          {step === 5 && <form id="booking-details" onSubmit={confirm} className="mx-auto w-full max-w-xl space-y-3 break-words md:space-y-5"><p className="rounded-xl border border-gold/20 bg-whiskey/20 p-3 text-xs md:rounded-[4px] md:border-gold/30 md:p-4 md:text-base">{service?.nombre} · {professional?.nombre ?? "Cualquiera disponible"} · {dateLabel(date)} · {time12(time)} (Caracas)</p>{clientProfile ? <p className="border-l-2 border-gold bg-cream/5 px-4 py-3 text-cream/85">Reservando como <strong className="text-gold">{clientProfile.nombre}</strong></p>
-            : clientToken ? <div className="space-y-2"><p role={profileError ? "alert" : "status"}>{profileError || "Validando tu cuenta…"}</p>
-              {profileError && <button type="button" className="text-gold underline" onClick={() => { setProfileError(""); setProfileRetry(value => value + 1); }}>Reintentar</button>}
-            </div> : <fieldset disabled={submitting || otpOpen} className="min-w-0 space-y-3 md:space-y-5"><div><label htmlFor="client-name" className="mb-1 block text-sm font-bold text-gold md:mb-2 md:text-base">Nombre completo *</label><input id="client-name" autoComplete="name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className="h-12 w-full rounded-xl md:rounded-[4px] border border-gold/60 bg-cream px-4 text-base text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold" /></div><div><label htmlFor="client-phone" className="mb-1 block text-sm font-bold text-gold md:mb-2 md:text-base">Teléfono *</label><input id="client-phone" autoComplete="tel" required type="tel" minLength={7} maxLength={30} value={phone} onFocus={() => setPhoneTouched(true)} onChange={(event) => setPhone(event.target.value)} aria-invalid={phoneTouched && !phoneValid} aria-describedby="phone-help" className={`h-12 w-full rounded-xl md:rounded-[4px] border-2 bg-cream px-4 text-base text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold ${!phoneTouched ? "border-gold/60" : phoneValid ? "border-emerald-600" : "border-[#C1292E]"}`} /><p id="phone-help" className={`mt-1 text-xs ${phoneTouched && !phoneValid ? "text-[#F07A7D]" : "text-cream/60"}`}>{phoneTouched ? phoneValid ? "Teléfono válido." : "Introduce un teléfono válido de 7 a 30 caracteres." : "Incluye el código de área."}</p></div><div><label htmlFor="client-email" className="mb-1 block text-sm font-bold text-gold md:mb-2 md:text-base">Email (opcional)</label><input id="client-email" autoComplete="email" type="email" maxLength={160} value={email} onFocus={() => setEmailTouched(true)} onChange={(event) => setEmail(event.target.value)} aria-invalid={emailTouched && !emailValid} aria-describedby="email-help" className={`h-12 w-full rounded-xl md:rounded-[4px] border-2 bg-cream px-4 text-base text-carbon focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold ${!emailTouched ? "border-gold/60" : emailValid ? "border-emerald-600" : "border-[#C1292E]"}`} /><p id="email-help" className={`mt-1 text-xs ${emailTouched && !emailValid ? "text-[#F07A7D]" : "text-cream/60"}`}>{emailTouched ? emailValid ? "Email válido." : "Introduce un email válido." : "Opcional para tu reserva."}</p></div></fieldset>}<label className="flex items-start gap-2 text-xs text-cream md:gap-3 md:text-sm"><input type="checkbox" checked={reminderConsent} onChange={(event) => setReminderConsent(event.target.checked)} className="mt-1 accent-[#C9A96E]" />Acepto recibir un recordatorio adicional por email o WhatsApp, si el canal está disponible.</label>{error && !otpOpen && <p role="alert" className="rounded-[4px] border border-gold/50 p-4">{error}</p>}<button type="submit" disabled={confirmDisabled} className={primary + " hidden md:inline-block"}>{confirmLabel}</button></form>}
+          {step === 5 && <form id="booking-details" onSubmit={confirm} className="mx-auto flex w-full max-w-xl flex-col gap-6 break-words">
+            <div className="space-y-3">
+              <aside className="flex items-start gap-3 rounded-xl border border-accent-gold/25 bg-card px-4 py-3 text-sm leading-relaxed text-muted">
+                <Clock aria-hidden="true" size={18} className="mt-0.5 shrink-0 text-accent-gold" />
+                <p>Recuerda confirmar tu cita 30 minutos antes. Cuando recibas la solicitud, tendrás 10 minutos para responder y evitar la cancelación automática.</p>
+              </aside>
+              <dl aria-label="Resumen de la cita" className="space-y-3 rounded-xl border border-border bg-card p-4">
+                {[
+                  { icon: Scissors, label: "Servicio", value: service?.nombre },
+                  { icon: UserRound, label: "Barbero", value: professional?.nombre ?? "Cualquiera disponible" },
+                  { icon: CalendarDays, label: "Fecha y hora", value: dateLabel(date), detail: time12(time) + " (Caracas)" },
+                ].map(({ icon: Icon, label, value, detail }) => (
+                  <div key={label} className="flex items-start gap-3">
+                    <dt className="mt-0.5 shrink-0 text-accent">
+                      <Icon aria-hidden="true" size={18} /><span className="sr-only">{label}</span>
+                    </dt>
+                    <dd className="min-w-0 leading-snug text-foreground">
+                      {value}
+                      {detail && <span className="mt-0.5 block text-sm text-muted">{detail}</span>}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            {clientProfile ? (
+              <p className="border-l-2 border-accent-gold bg-card px-4 py-3 text-muted">Reservando como <strong className="text-foreground">{clientProfile.nombre}</strong></p>
+            ) : clientToken ? (
+              <div className="space-y-2">
+                <p role={profileError ? "alert" : "status"}>{profileError || "Validando tu cuenta…"}</p>
+                {profileError && <button type="button" className="text-accent underline" onClick={() => { setProfileError(""); setProfileRetry(value => value + 1); }}>Reintentar</button>}
+              </div>
+            ) : (
+              <fieldset disabled={submitting || otpOpen} className="min-w-0 space-y-4">
+                <div>
+                  <label htmlFor="client-name" className={reviewLabel}>Nombre completo *</label>
+                  <input id="client-name" autoComplete="name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)}
+                    placeholder="Nombre y apellido" className={reviewInput} />
+                </div>
+                <div>
+                  <label htmlFor="client-phone" className={reviewLabel}>Teléfono *</label>
+                  <input id="client-phone" autoComplete="tel" required type="tel" minLength={7} maxLength={30} value={phone}
+                    onFocus={() => setPhoneTouched(true)} onChange={(event) => setPhone(event.target.value)}
+                    aria-invalid={phoneTouched && !phoneValid} aria-describedby="phone-help"
+                    placeholder="0412 000 0000" className={reviewInput} />
+                  <p id="phone-help" className={`mt-1 text-xs ${phoneTouched && !phoneValid ? "text-negative" : "text-muted"}`}>
+                    {phoneTouched ? phoneValid ? "Teléfono válido." : "Introduce un teléfono válido de 7 a 30 caracteres." : "Incluye el código de área."}
+                  </p>
+                </div>
+                <div>
+                  <label htmlFor="client-email" className={reviewLabel}>Email (opcional)</label>
+                  <input id="client-email" autoComplete="email" type="email" maxLength={160} value={email}
+                    onFocus={() => setEmailTouched(true)} onChange={(event) => setEmail(event.target.value)}
+                    aria-invalid={emailTouched && !emailValid} aria-describedby="email-help"
+                    placeholder="nombre@ejemplo.com" className={reviewInput} />
+                  <p id="email-help" className={`mt-1 text-xs ${emailTouched && !emailValid ? "text-negative" : "text-muted"}`}>
+                    {emailTouched ? emailValid ? "Email válido." : "Introduce un email válido." : "Opcional para tu reserva."}
+                  </p>
+                </div>
+              </fieldset>
+            )}
+            <label className="flex items-start gap-3 text-sm leading-relaxed text-muted">
+              <input type="checkbox" checked={reminderConsent} onChange={(event) => setReminderConsent(event.target.checked)} className="mt-1 accent-accent-gold" />
+              Acepto recibir un recordatorio adicional por email o WhatsApp, si el canal está disponible.
+            </label>
+            {error && !otpOpen && <p role="alert" className="rounded border border-negative/50 p-4">{error}</p>}
+            <TapButton type="submit" disabled={confirmDisabled} className={reviewButton + " hidden self-start md:inline-block"}>{confirmLabel}</TapButton>
+          </form>}
         </section>
       </div>
-      {step === 5 ? <div className="mobile-bottom-bar">
+      {step === 5 ? <div className="mobile-bottom-bar shadow-[0_-4px_20px_rgba(0,0,0,0.5)]">
         <div className="mx-auto max-w-lg px-4 pt-2">
-          <button type="submit" form="booking-details" disabled={confirmDisabled} className={primary + " min-h-11 w-full"}>{confirmLabel}</button>
+          <TapButton type="submit" form="booking-details" disabled={confirmDisabled} className={reviewButton + " w-full"}>{confirmLabel}</TapButton>
         </div>
       </div> : <div className="mobile-bottom-bar">
         <div className="mx-auto max-w-lg px-4 pt-2">
-          <button type="button" disabled={leaving || !canAdvance[step]} onClick={nextStep[step]} className={primary + " min-h-11 w-full"}>
+          <TapButton type="button" disabled={leaving || !canAdvance[step]} onClick={nextStep[step]} className={primary + " min-h-11 w-full"}>
             Siguiente
-          </button>
+          </TapButton>
         </div>
       </div>}
       {otpOpen && <BookingOtpDialog contact={contact} busy={submitting} error={error} toast={toast}

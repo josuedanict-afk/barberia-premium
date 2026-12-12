@@ -1,9 +1,11 @@
+import { motion, type Variants } from "framer-motion";
+import { TapButton, useMotionAllowed } from "../components/TapButton";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Lenis from "lenis";
 import "lenis/dist/lenis.css";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { ArrowUpRight, Check, Eye, EyeOff, Menu, X } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Check, Eye, EyeOff, Menu, X } from "lucide-react";
 import CustomCursor from "../components/CustomCursor";
 import ScrollToTop from "../components/ScrollToTop";
 import Logo from "../components/Logo";
@@ -14,7 +16,7 @@ import heroPhoto from "../assets/hero-barberia.jpg";
 
 type Service = { id: number; nombre: string; duracion_min: number; precio_base: string; descripcion: string | null };
 type Professional = { id: number; nombre: string; bio: string | null; foto_url: string | null; especialidades: string | null };
-type Props = { onBook: () => void; onBookToday: () => void };
+type Props = { onBook: () => void };
 
 const photo = (id: string, width: number) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&q=80`;
 const photos = {
@@ -81,8 +83,18 @@ const sampleReviews = [
   "Buen ambiente, conversación tranquila y un resultado que se ve bien incluso semanas después.",
   "El servicio tiene ese equilibrio entre precisión y comodidad que hace querer volver.",
 ];
+const entrance = { type: "tween", duration: 0.5, ease: [0.16, 1, 0.3, 1] } as const;
+const fadeUp: Variants = {
+  hidden: { opacity: 0, y: 20 },
+  visible: { opacity: 1, y: 0, transition: entrance },
+};
+const cascade: Variants = {
+  visible: { transition: { staggerChildren: 0.08 } },
+};
+const viewport = { once: true, amount: 0.2 };
+
 function EditorialDivider() {
-  return <svg aria-hidden="true" viewBox="0 0 112 12" width="112" height="12" className="mx-auto block text-accent-gold">
+  return <svg aria-hidden="true" viewBox="0 0 112 12" width="112" height="12" className="mx-auto my-12 block text-accent-gold md:my-0">
     <path d="M0 6h48m16 0h48" stroke="currentColor" />
     <path d="m56 1 5 5-5 5-5-5Z" fill="currentColor" />
   </svg>;
@@ -137,11 +149,18 @@ function readStaffPanel() {
   return localStorage.getItem("staff_panel") === "/barber" ? "/barber" : "/admin";
 }
 
-export default function Landing({ onBook, onBookToday }: Props) {
+export default function Landing({ onBook }: Props) {
   const { theme, toggleTheme } = useTheme();
   const landing = useRef<HTMLElement>(null);
   const activeLenis = useRef<Lenis | null>(null);
-  const mobileMenuButton = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
+  const allowMotion = useMotionAllowed();
+  // Con movimiento reducido el contenido se muestra desde el primer renderizado.
+  const reveal = allowMotion
+    ? { initial: "hidden", whileInView: "visible", viewport }
+    : { initial: false as const, animate: "visible" };
+  const item = allowMotion ? fadeUp : { visible: { opacity: 1, y: 0, transition: { duration: 0 } } };
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [navScrolled, setNavScrolled] = useState(() => window.scrollY >= 50);
   const [reviewsPaused, setReviewsPaused] = useState(false);
@@ -176,9 +195,9 @@ export default function Landing({ onBook, onBookToday }: Props) {
   const registerEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(registerEmail.trim());
   const registerPhoneValid = /^\+?[0-9 ()-]{7,30}$/.test(registerPhone.trim()) && /\d/.test(registerPhone);
   const passwordRules = [
-    { label: "Mínimo 8 caracteres", valid: registerPassword.length >= 8 },
-    { label: "Al menos una letra mayúscula", valid: /[A-Z]/.test(registerPassword) },
-    { label: "Al menos un número", valid: /\d/.test(registerPassword) },
+    { label: "8+ caracteres", valid: registerPassword.length >= 8 },
+    { label: "1 mayúscula", valid: /[A-Z]/.test(registerPassword) },
+    { label: "1 número", valid: /\d/.test(registerPassword) },
   ];
   const registerPasswordValid = passwordRules.every((rule) => rule.valid);
   const services = useCatalog<Service>("/api/services");
@@ -279,14 +298,8 @@ export default function Landing({ onBook, onBookToday }: Props) {
         });
       };
       root.addEventListener("load", onImageLoad, true);
-      const context = gsap.context((ctx) => {
+      const context = gsap.context(() => {
         gsap.fromTo("[data-hero-word]", { yPercent: compact ? 28 : 110, opacity: 0 }, { yPercent: 0, opacity: 1, force3D: true, duration: compact ? 0.28 : 0.9, delay: compact ? 0 : 0.15, stagger: compact ? 0.06 : 0.12, ease: "power3.out" });
-        gsap.utils.toArray<HTMLElement>("[data-experience-reveal]", landing.current).forEach(element => {
-          gsap.from(element, {
-            opacity: 0, y: 22, duration: 0.55, ease: "power2.out", force3D: true,
-            clearProps: "transform,opacity", scrollTrigger: { trigger: element, start: "top 92%", once: true },
-          });
-        });
         const strokes = compact ? null : root.querySelectorAll<SVGGeometryElement>("[data-draw-icon] path, [data-draw-icon] circle");
         strokes?.forEach((stroke) => {
           const length = stroke.getTotalLength();
@@ -294,14 +307,6 @@ export default function Landing({ onBook, onBookToday }: Props) {
             strokeDashoffset: 0, force3D: true, duration: 0.8, ease: "power2.out",
             scrollTrigger: { trigger: stroke.closest("article"), start: "top 80%", once: true },
           });
-        });
-        const cards = gsap.utils.toArray<HTMLElement>(".gallery-card", landing.current);
-        gsap.set(cards, { opacity: 0, y: compact ? 12 : 50, force3D: true });
-        ScrollTrigger.batch(cards, {
-          start: "top 95%", once: true, interval: 0.08,
-          onEnter: batch => ctx.add(() => {
-            gsap.to(batch, { opacity: 1, y: 0, duration: compact ? 0.25 : 0.45, stagger: compact ? 0.03 : 0.08, ease: "power2.out", force3D: true, clearProps: "opacity,transform" });
-          }),
         });
       }, landing);
       const magneticListeners: Array<() => void> = [];
@@ -360,10 +365,15 @@ export default function Landing({ onBook, onBookToday }: Props) {
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
+    const dialog = drawer.current;
+    dialog?.showModal();
     const desktop = window.matchMedia("(min-width: 1024px)");
     const closeOnDesktop = () => { if (desktop.matches) setMobileMenuOpen(false); };
     desktop.addEventListener("change", closeOnDesktop);
-    return () => desktop.removeEventListener("change", closeOnDesktop);
+    return () => {
+      desktop.removeEventListener("change", closeOnDesktop);
+      dialog?.close();
+    };
   }, [mobileMenuOpen]);
 
   useEffect(() => {
@@ -386,47 +396,39 @@ export default function Landing({ onBook, onBookToday }: Props) {
     {clientToken ? <a href="/client-portal" className="inline-flex min-h-11 items-center rounded px-2 text-xs font-bold text-accent hover:text-foreground focus-visible:outline-accent sm:px-3 lg:min-h-0 lg:py-2">Mi Cuenta</a>
       : !staffPanel && <button type="button" onClick={() => { setMobileMenuOpen(false); setLoginError(""); setLoginOpen(true); }} className="min-h-11 rounded px-2 text-xs font-bold text-accent hover:text-foreground focus-visible:outline-accent sm:px-3 lg:min-h-0 lg:py-2">Iniciar Sesión</button>}
   </>;
-  const reserveButton = <button type="button" onClick={onBook} className="min-h-11 shrink-0 rounded border border-accent-gold bg-accent-gold px-2 py-2 text-xs font-bold uppercase tracking-wider text-on-gold hover:opacity-85 motion-safe:transition-opacity motion-safe:duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-5 lg:min-h-0">Reservar</button>;
+  const navigation = sectionLinks.map(({ id, label }) => (
+    <a key={id} href={`#${id}`} aria-current={activeSection === id ? "location" : undefined}
+      onClick={() => {
+        setActiveSection(id);
+        if (!mobileMenuOpen) return;
+        drawer.current?.close();
+        setMobileMenuOpen(false);
+        document.getElementById(id)?.focus({ preventScroll: true });
+      }}
+      className="group relative flex min-h-11 items-center px-2 py-3 max-lg:border-b max-lg:border-border max-lg:py-5 max-lg:text-base hover:text-accent focus-visible:text-accent aria-[current=location]:text-accent motion-safe:transition-colors motion-safe:duration-300 lg:min-h-0 lg:px-0">
+      {label}
+      <span aria-hidden="true" className="absolute inset-x-0 bottom-1 hidden h-0.5 origin-center scale-x-0 bg-accent-gold group-hover:scale-x-100 group-focus-visible:scale-x-100 group-aria-[current=location]:scale-x-100 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out lg:block" />
+    </a>
+  ));
+  const reserveButton = <TapButton type="button" onClick={onBook} className="min-h-11 shrink-0 rounded border border-accent-gold bg-accent-gold px-2 py-2 text-xs font-bold uppercase tracking-wider text-on-gold hover:opacity-85 motion-safe:transition-opacity motion-safe:duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-5 lg:min-h-0">Reservar</TapButton>;
 
   return <main ref={landing} className="landing-motion min-h-screen overflow-x-clip bg-background font-sans text-foreground">
     <CustomCursor />
     <ScrollToTop lenis={activeLenis} />
-    <nav className="fixed inset-x-0 top-0 z-30 isolate bg-background" aria-label="Navegación principal"
-      onKeyDown={event => {
-        if (event.key !== "Escape" || !mobileMenuOpen) return;
-        setMobileMenuOpen(false);
-        mobileMenuButton.current?.focus();
-      }}>
+    <nav className="fixed inset-x-0 top-0 z-30 isolate bg-background" aria-label="Navegación principal">
       <div aria-hidden="true" className={`pointer-events-none absolute inset-0 -z-10 border-b border-border shadow-md shadow-photo-surface/15 motion-safe:transition-opacity motion-safe:duration-300 ${navScrolled ? "opacity-100" : "opacity-0"}`} />
       <div className="mx-auto grid w-full max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-2 sm:gap-x-3 sm:px-6 lg:grid-cols-[1fr_auto_1fr] lg:gap-x-6 lg:px-8">
         <a href="#inicio" onClick={() => setMobileMenuOpen(false)} className="w-fit min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"><Logo /></a>
         <div className="col-start-2 row-start-1 flex items-center gap-1 lg:hidden">
           {reserveButton}
-          <button ref={mobileMenuButton} type="button" aria-expanded={mobileMenuOpen} aria-controls="landing-menu"
+          <button type="button" aria-expanded={mobileMenuOpen} aria-controls="landing-menu"
             aria-label={mobileMenuOpen ? "Cerrar menú" : "Abrir menú"} onClick={() => setMobileMenuOpen(open => !open)}
             className="grid size-11 shrink-0 place-items-center rounded text-accent hover:bg-card focus-visible:outline-accent">
             {mobileMenuOpen ? <X aria-hidden="true" size={21} /> : <Menu aria-hidden="true" size={21} />}
           </button>
         </div>
-        <div id="landing-menu" data-lenis-prevent={mobileMenuOpen || undefined}
-          className={`${mobileMenuOpen ? "flex" : "hidden"} absolute inset-x-0 top-full max-h-[calc(100dvh-3.75rem)] flex-col overflow-y-auto border-b border-border bg-background px-3 pb-3 text-xs font-bold uppercase tracking-wider text-muted shadow-lg sm:px-6 lg:static lg:col-start-2 lg:row-start-1 lg:flex lg:max-h-none lg:flex-row lg:items-center lg:justify-center lg:gap-8 lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none`}>
-          {sectionLinks.map(({ id, label }) => (
-            <a key={id} href={`#${id}`} aria-current={activeSection === id ? "location" : undefined}
-              onClick={() => {
-                setActiveSection(id);
-                if (!mobileMenuOpen) return;
-                setMobileMenuOpen(false);
-                document.getElementById(id)?.focus({ preventScroll: true });
-              }}
-              className="group relative flex min-h-11 items-center px-2 py-3 hover:text-accent focus-visible:text-accent aria-[current=location]:text-accent motion-safe:transition-colors motion-safe:duration-300 lg:min-h-0 lg:px-0">
-              {label}
-              <span aria-hidden="true" className="absolute inset-x-0 bottom-1 hidden h-0.5 origin-center scale-x-0 bg-accent-gold group-hover:scale-x-100 group-focus-visible:scale-x-100 group-aria-[current=location]:scale-x-100 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out lg:block" />
-            </a>
-          ))}
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 normal-case tracking-normal lg:hidden">
-            <div className="flex flex-wrap items-center gap-1">{accountLinks}</div>
-            <ThemeToggle theme={theme} onToggle={toggleTheme} />
-          </div>
+        <div className="col-start-2 row-start-1 hidden items-center justify-center gap-8 text-xs font-bold uppercase tracking-wider text-muted lg:flex">
+          {navigation}
         </div>
         <div className="col-start-3 row-start-1 hidden items-center justify-self-end gap-3 lg:flex">
           {accountLinks}
@@ -435,35 +437,55 @@ export default function Landing({ onBook, onBookToday }: Props) {
         </div>
       </div>
     </nav>
+    <dialog ref={drawer} id="landing-menu" aria-label="Menú principal" data-lenis-prevent
+      onCancel={() => setMobileMenuOpen(false)}
+      onClick={event => { if (event.target === event.currentTarget) setMobileMenuOpen(false); }}
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden bg-transparent text-foreground backdrop:bg-photo-surface/50 backdrop:backdrop-blur-md">
+      {mobileMenuOpen && <motion.nav initial={allowMotion ? { x: "100%" } : false} animate={{ x: 0 }}
+        transition={allowMotion ? entrance : { duration: 0 }}
+        className="ml-auto flex h-full w-[86%] max-w-sm flex-col overflow-y-auto overscroll-contain border-l border-border bg-background px-5 py-3 text-xs font-bold uppercase tracking-wider text-muted shadow-2xl">
+        <div className="mb-5 flex items-center justify-between">
+          <Logo />
+          <button type="button" aria-label="Cerrar menú" onClick={() => setMobileMenuOpen(false)}
+            className="grid size-11 shrink-0 place-items-center text-accent focus-visible:outline-accent"><X aria-hidden="true" /></button>
+        </div>
+        {navigation}
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-8 pb-5 normal-case tracking-normal lg:hidden">
+          <div className="flex flex-wrap items-center gap-1">{accountLinks}</div>
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        </div>
+      </motion.nav>}
+    </dialog>
 
-    {loginOpen && <div className="login-backdrop fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-photo-surface/75 px-4 py-8 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !loginLoading) setLoginOpen(false); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="client-login-title" data-lenis-prevent className="login-dialog my-auto max-h-[90vh] max-h-[90dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-[6px] border border-border bg-card shadow-2xl shadow-photo-surface/40">
+    {loginOpen && <div className="login-backdrop fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-photo-surface/75 p-2 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !loginLoading) setLoginOpen(false); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="client-login-title" data-lenis-prevent className="login-dialog my-auto max-h-[85vh] max-h-[85dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-[6px] border border-border bg-card shadow-2xl shadow-photo-surface/40">
         <div className="h-1 bg-accent-gold" />
-        <div className="p-7 sm:p-10">
-          <div className="flex items-start justify-between gap-4"><div><p className={eyebrow}>{authMode === "login" ? "Bienvenido de nuevo" : "Tu experiencia comienza aquí"}</p><h2 id="client-login-title" className="mt-3 font-display text-5xl leading-none text-foreground sm:text-6xl">{authMode === "login" ? "INICIAR SESIÓN" : "CREAR CUENTA"}</h2></div><button type="button" onClick={() => setLoginOpen(false)} disabled={loginLoading} aria-label="Cerrar ventana" className="rounded-[4px] px-2 text-2xl text-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"><X aria-hidden="true" size={22} /></button></div>
-          <p className="mt-4 text-sm leading-relaxed text-muted">{authMode === "login" ? "Tu espacio para volver a vivir la experiencia." : "Reserva con facilidad y guarda tus citas en un solo lugar."}</p>
+        <div className="auth-body p-4 sm:p-7">
+          <div className="flex items-start justify-between gap-4"><div><p className={eyebrow}>{authMode === "login" ? "Bienvenido de nuevo" : "Tu experiencia comienza aquí"}</p><h2 id="client-login-title" className="mt-2 font-display text-4xl leading-none text-foreground sm:text-5xl">{authMode === "login" ? "INICIAR SESIÓN" : "CREAR CUENTA"}</h2></div><button type="button" onClick={() => setLoginOpen(false)} disabled={loginLoading} aria-label="Cerrar ventana" className="rounded-[4px] px-2 text-2xl text-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"><X aria-hidden="true" size={22} /></button></div>
+          <p className="mt-2 text-sm leading-relaxed text-muted">{authMode === "login" ? "Tu espacio para volver a vivir la experiencia." : "Reserva con facilidad y guarda tus citas en un solo lugar."}</p>
           <div key={authMode} className="auth-form-enter">
-          {authMode === "login" ? <form onSubmit={submitLogin} className="mt-8 space-y-5">
+          {authMode === "login" ? <form onSubmit={submitLogin} className="mt-4 grid gap-4">
             <div><label htmlFor="client-login-email" className="mb-2 block text-xs font-bold uppercase tracking-widest text-accent">Email</label><input id="client-login-email" type="email" autoComplete="email" required maxLength={160} autoFocus value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} className="login-input w-full rounded-[4px] border border-muted bg-background px-4 py-3.5 text-foreground placeholder:text-muted focus:outline-none" placeholder="tu@email.com" /></div>
             <div><label htmlFor="client-login-password" className="mb-2 block text-xs font-bold uppercase tracking-widest text-accent">Contraseña</label><div className="relative"><input id="client-login-password" type={showPassword ? "text" : "password"} autoComplete="current-password" required value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} className="login-input w-full rounded-[4px] border border-muted bg-background px-4 py-3.5 pr-12 text-foreground placeholder:text-muted focus:outline-none" placeholder="Tu contraseña" /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"} aria-pressed={showPassword} className="absolute inset-y-0 right-2 flex w-10 items-center justify-center rounded-[4px] text-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">{showPassword ? <EyeOff aria-hidden="true" size={21} /> : <Eye aria-hidden="true" size={21} />}</button></div><a href="#recuperar" onClick={(event) => event.preventDefault()} title="Recuperación de contraseña próximamente" className="mt-2 inline-block text-xs font-bold text-accent underline-offset-4 hover:underline">¿Olvidaste tu contraseña? <span className="text-muted">Próximamente</span></a></div>
             {loginError && <p role="alert" className="rounded-[4px] border-l-2 border-negative bg-negative/10 px-3 py-2 text-sm text-negative">{loginError}</p>}
             <button type="submit" disabled={loginLoading} className={`${primary} flex w-full items-center justify-center gap-3 disabled:cursor-wait disabled:opacity-60`}>{loginLoading ? <><span className="login-spinner h-5 w-5 rounded-full border-2 border-on-gold/30 border-t-on-gold" aria-hidden="true" />Verificando...</> : "Entrar a mi cuenta"}</button>
-          </form> : <form onSubmit={submitRegistration} className="mt-8 space-y-4">
+          </form> : <form onSubmit={submitRegistration} className="auth-register mt-4 grid gap-3">
             <div><label htmlFor="register-name" className="mb-2 block text-xs font-bold uppercase tracking-widest text-accent">Nombre completo</label><input id="register-name" required maxLength={120} autoComplete="name" autoFocus value={registerName} onChange={(event) => setRegisterName(event.target.value)} className="login-input w-full rounded-[4px] border border-muted bg-background px-4 py-3 text-foreground focus:outline-none" /></div>
             <div><label htmlFor="register-email" className="mb-2 block text-xs font-bold uppercase tracking-widest text-accent">Email</label><input id="register-email" required type="email" maxLength={160} autoComplete="email" value={registerEmail} onFocus={() => setEmailTouched(true)} onChange={(event) => setRegisterEmail(event.target.value)} aria-invalid={emailTouched && !registerEmailValid} className={`login-input w-full rounded-[4px] border bg-background px-4 py-3 text-foreground focus:outline-none ${!emailTouched ? "border-muted" : registerEmailValid ? "register-valid border-positive" : "register-invalid border-negative"}`} /></div>
             <div><label htmlFor="register-phone" className="mb-2 block text-xs font-bold uppercase tracking-widest text-accent">Teléfono</label><input id="register-phone" required type="tel" maxLength={30} autoComplete="tel" value={registerPhone} onFocus={() => setPhoneTouched(true)} onChange={(event) => setRegisterPhone(event.target.value)} aria-invalid={phoneTouched && !registerPhoneValid} className={`login-input w-full rounded-[4px] border bg-background px-4 py-3 text-foreground focus:outline-none ${!phoneTouched ? "border-muted" : registerPhoneValid ? "register-valid border-positive" : "register-invalid border-negative"}`} /></div>
-            <div><label htmlFor="register-password" className="mb-2 block text-xs font-bold uppercase tracking-widest text-accent">Contraseña</label><div className="relative"><input id="register-password" required type={showPassword ? "text" : "password"} minLength={8} autoComplete="new-password" value={registerPassword} onFocus={() => setPasswordTouched(true)} onChange={(event) => setRegisterPassword(event.target.value)} aria-invalid={passwordTouched && !registerPasswordValid} className={`login-input w-full rounded-[4px] border bg-background px-4 py-3 pr-12 text-foreground focus:outline-none ${!passwordTouched ? "border-muted" : registerPasswordValid ? "register-valid border-positive" : "register-invalid border-negative"}`} /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"} aria-pressed={showPassword} className="absolute inset-y-0 right-2 flex w-10 items-center justify-center text-accent hover:text-foreground">{showPassword ? <EyeOff aria-hidden="true" size={21} /> : <Eye aria-hidden="true" size={21} />}</button></div><ul className="mt-3 space-y-1.5" aria-label="Requisitos de contraseña">{passwordRules.map((rule) => <li key={rule.label} className={`flex items-center gap-2 text-xs ${rule.valid ? "text-positive" : "text-muted"}`}><span aria-hidden="true" className={`inline-flex h-4 w-4 items-center justify-center rounded-full border ${rule.valid ? "border-positive" : "border-border"}`}>{rule.valid && <Check size={12} />}</span>{rule.label}</li>)}</ul></div>
-            <label className="flex items-start gap-3 pt-1 text-sm leading-relaxed text-muted"><input required type="checkbox" checked={privacyAccepted} onChange={(event) => setPrivacyAccepted(event.target.checked)} className="mt-1 accent-accent-gold" /><span>Acepto la política de privacidad y el tratamiento de mis datos.</span></label>
+            <div><label htmlFor="register-password" className="mb-2 block text-xs font-bold uppercase tracking-widest text-accent">Contraseña</label><div className="relative"><input id="register-password" required type={showPassword ? "text" : "password"} minLength={8} autoComplete="new-password" value={registerPassword} onFocus={() => setPasswordTouched(true)} onChange={(event) => setRegisterPassword(event.target.value)} aria-invalid={passwordTouched && !registerPasswordValid} className={`login-input w-full rounded-[4px] border bg-background px-4 py-3 pr-12 text-foreground focus:outline-none ${!passwordTouched ? "border-muted" : registerPasswordValid ? "register-valid border-positive" : "register-invalid border-negative"}`} /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"} aria-pressed={showPassword} className="absolute inset-y-0 right-2 flex w-10 items-center justify-center text-accent hover:text-foreground">{showPassword ? <EyeOff aria-hidden="true" size={21} /> : <Eye aria-hidden="true" size={21} />}</button></div></div>
+            <ul className="flex flex-wrap gap-x-3 gap-y-1" aria-label="Requisitos de contraseña">{passwordRules.map((rule) => <li key={rule.label} className={`flex items-center gap-1 text-xs ${rule.valid ? "text-positive" : "text-muted"}`}><span aria-hidden="true" className={`inline-flex h-4 w-4 items-center justify-center rounded-full border ${rule.valid ? "border-positive" : "border-border"}`}>{rule.valid && <Check size={12} />}</span>{rule.label}</li>)}</ul>
+            <label className="flex items-start gap-2 text-sm leading-snug text-muted"><input required type="checkbox" checked={privacyAccepted} onChange={(event) => setPrivacyAccepted(event.target.checked)} className="mt-1 accent-accent-gold" /><span>Acepto la política de privacidad y el tratamiento de mis datos.</span></label>
             {loginError && <p role="alert" className="rounded-[4px] border-l-2 border-negative bg-negative/10 px-3 py-2 text-sm text-negative">{loginError}</p>}
             <button type="submit" disabled={loginLoading || !registerName.trim() || !registerEmailValid || !registerPhoneValid || !registerPasswordValid || !privacyAccepted} className={`${primary} flex w-full items-center justify-center gap-3 disabled:cursor-not-allowed disabled:opacity-60`}>{loginLoading ? <><span className="login-spinner h-5 w-5 rounded-full border-2 border-on-gold/30 border-t-on-gold" aria-hidden="true" />Creando cuenta...</> : "Registrarme"}</button>
           </form>}
-          <p className="mt-6 border-t border-accent-gold/20 pt-5 text-center text-sm text-muted">{authMode === "login" ? "¿Aún no tienes cuenta?" : "¿Ya tienes cuenta?"} <button type="button" disabled={loginLoading} onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setLoginError(""); setShowPassword(false); }} className="ml-1 font-bold text-accent hover:text-foreground disabled:opacity-50">{authMode === "login" ? "Crear Cuenta" : "Iniciar Sesión"}</button></p>
+          <p className="mt-1 text-center text-sm text-muted">{authMode === "login" ? "¿Aún no tienes cuenta?" : "¿Ya tienes cuenta?"} <button type="button" disabled={loginLoading} onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setLoginError(""); setShowPassword(false); }} className="min-h-11 font-bold text-accent hover:text-foreground disabled:opacity-50">{authMode === "login" ? "Crear Cuenta" : "Iniciar Sesión"}</button></p>
           </div>
         </div>
       </section>
     </div>}
 
-    <section id="inicio" className="grid w-full items-center gap-y-5 px-4 pb-10 pt-20 sm:px-6 md:gap-y-8 md:pb-16 md:pt-24 lg:min-h-[clamp(38rem,55vw,52rem)] lg:grid-cols-12 lg:gap-y-10 lg:p-0" aria-labelledby="hero-title">
+    <section id="inicio" className="grid w-full items-center gap-y-1 px-4 pb-0 pt-[4.5rem] sm:px-6 md:gap-y-8 md:pb-16 md:pt-24 lg:min-h-[clamp(38rem,55vw,52rem)] lg:grid-cols-12 lg:gap-y-10 lg:p-0" aria-labelledby="hero-title">
       <div className="min-w-0 px-2 text-center sm:px-12 lg:col-span-7 lg:py-24 lg:pl-24 lg:pr-10 lg:text-left xl:pl-32">
         <p className={eyebrow}>Barbería en Barinas</p>
         <h1 id="hero-title" className="mt-3 font-display text-[clamp(2.5rem,9.5vw,3.5rem)] leading-[0.9] text-foreground md:mt-5 md:text-[clamp(3.5rem,8vw,7.5rem)]">
@@ -471,56 +493,74 @@ export default function Landing({ onBook, onBookToday }: Props) {
           <em data-hero-word className="mt-3 block font-editorial text-[0.72em] leading-[1.12] text-[color:var(--hero-gold)] sm:mt-4">verte bien.</em>
         </h1>
         <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-muted sm:text-xl md:mt-8 lg:mx-0">Cortes precisos, atención memorable y un espacio hecho para disfrutar cada visita.</p>
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-3 md:mt-9 md:gap-y-5 lg:justify-start"><button data-magnetic type="button" onClick={onBook} className={primary}>Reservar Cita</button><a href="#experiencia" className="border-b border-accent-gold pb-1 text-sm font-bold uppercase tracking-wider text-foreground hover:text-accent">Descubre la experiencia</a></div>
-        <button type="button" onClick={onBookToday} className="mt-2 min-h-11 text-sm text-muted underline decoration-accent-gold/60 underline-offset-4 hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent md:mt-5">
-          Ver disponibilidad para hoy
-        </button>
+        <div className="mt-8 flex flex-col items-center gap-6 lg:mt-6 lg:items-start lg:gap-4">
+          <TapButton data-magnetic type="button" onClick={onBook} className={primary}>Reservar Cita</TapButton>
+          <a href="#experiencia"
+            onClick={event => {
+              // En pantallas táctiles y pequeñas, Lenis deja el desplazamiento al navegador.
+              if (activeLenis.current || !allowMotion || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              const section = document.getElementById("experiencia");
+              if (!section) return;
+              event.preventDefault();
+              section.focus({ preventScroll: true });
+              section.scrollIntoView({ behavior: "smooth" });
+            }}
+            className="inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-accent focus-visible:outline-accent motion-safe:transition-colors">
+            Descubre la experiencia <ArrowDown aria-hidden="true" size={16} strokeWidth={1.5} />
+          </a>
+        </div>
       </div>
-      <div className="relative mx-auto h-[min(38svh,16rem)] w-full max-w-xl overflow-hidden md:h-[min(40svh,22rem)] lg:col-span-5 lg:mx-0 lg:h-full lg:max-w-none">
+      <div className="relative mx-auto h-[clamp(11rem,34svh,16rem)] w-full max-w-xl overflow-hidden md:h-[min(40svh,22rem)] lg:col-span-5 lg:mx-0 lg:h-full lg:max-w-none">
         <img src={heroPhoto} alt="Barbero perfilando la barba de un cliente con tijeras" width={900} height={600} className="hero-photo absolute inset-0 h-full w-full object-cover object-center" fetchPriority="high" decoding="async" />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-2/5 bg-gradient-to-b from-background to-transparent md:hidden" />
       </div>
     </section>
 
     <EditorialDivider />
-    <section id="experiencia" data-nav-section tabIndex={-1} className={section} aria-labelledby="experience-title">
-      <div className="grid items-center gap-7 md:grid-cols-2 lg:gap-16">
-        <div data-experience-reveal className="max-w-xl">
-          <h2 id="experience-title" className={heading}>LA EXPERIENCIA</h2>
-          <span aria-hidden="true" className="mt-3 block h-0.5 w-12 bg-accent-terracotta" />
-          <p className="mt-3 max-w-md font-sans leading-relaxed text-muted md:mt-5 md:text-lg">Primero, escuchar. Después, el sonido de la tijera y una toalla tibia. Aquí cada visita tiene su propio ritmo.</p>
+    <motion.section {...reveal} id="experiencia" data-nav-section tabIndex={-1} className={section} aria-labelledby="experience-title">
+      {/* El ancla permanece fija mientras aparece el contenido. */}
+      <motion.div variants={item}>
+        <div className="grid items-center gap-7 md:grid-cols-2 lg:gap-16">
+          <div className="max-w-xl">
+            <h2 id="experience-title" className={heading}>LA EXPERIENCIA</h2>
+            <span aria-hidden="true" className="mt-3 block h-0.5 w-12 bg-accent-terracotta" />
+            <p className="mt-3 max-w-md font-sans leading-relaxed text-muted md:mt-5 md:text-lg">Primero, escuchar. Después, el sonido de la tijera y una toalla tibia. Aquí cada visita tiene su propio ritmo.</p>
+          </div>
+          <BeforeAfter />
         </div>
-        <BeforeAfter />
-      </div>
-      <div className="mt-7 grid gap-4 md:mt-12 md:grid-cols-3">{pillars.map((pillar) => <article key={pillar.number} className="experience-card border-t-2 border-accent-gold bg-card p-4 sm:p-6 md:p-9"><div className="flex items-start justify-between text-accent"><span data-draw-icon className="max-md:[&_svg]:size-8">{pillar.icon}</span><span className="font-display text-2xl md:text-3xl">{pillar.number}</span></div><h3 className="mt-3 font-display text-3xl leading-none md:mt-9 md:text-4xl">{pillar.title}</h3><p className="mt-2 leading-relaxed text-muted md:mt-4">{pillar.description}</p></article>)}</div>
-    </section>
+        <div className="mt-7 grid gap-4 md:mt-12 md:grid-cols-3">{pillars.map((pillar) => <article key={pillar.number} className="experience-card border-t-2 border-accent-gold bg-card p-4 sm:p-6 md:p-9"><div className="flex items-start justify-between text-accent"><span data-draw-icon className="max-md:[&_svg]:size-8">{pillar.icon}</span><span className="font-display text-2xl md:text-3xl">{pillar.number}</span></div><h3 className="mt-3 font-display text-3xl leading-none md:mt-9 md:text-4xl">{pillar.title}</h3><p className="mt-2 leading-relaxed text-muted md:mt-4">{pillar.description}</p></article>)}</div>
+      </motion.div>
+    </motion.section>
 
     <EditorialDivider />
     <section id="servicios" data-nav-section tabIndex={-1} className={section} aria-labelledby="services-title">
-      <h2 id="services-title" className={heading}>Nuestros <em className="font-editorial text-[0.74em] tracking-normal text-accent">servicios</em></h2>
-      <p className="mt-5 max-w-xl font-sans leading-relaxed text-muted">Del filo de la navaja al último toque de peine, elige el cuidado que quieres darle a tu estilo.</p>
+      <div className="max-md:pr-4">
+        <motion.h2 {...reveal} variants={item} id="services-title" className={heading}>Nuestros <em className="font-editorial text-[0.74em] tracking-normal text-accent">servicios</em></motion.h2>
+        <motion.p {...reveal} variants={item} className="mt-5 max-w-xl font-sans leading-relaxed text-muted">Del filo de la navaja al último toque de peine, elige el cuidado que quieres darle a tu estilo.</motion.p>
+      </div>
       {services.state === "loading" ? <p role="status" className="mt-10 text-muted">Cargando servicios…</p> : services.state === "error" ? <p role="alert" className="mt-10 text-muted">No pudimos cargar los servicios en este momento.</p> : services.items.length === 0 ? <p className="mt-10 text-muted">Aún no hay servicios disponibles.</p> : (
-        <div className="-mx-1 mt-5 grid auto-cols-[calc((100%-0.75rem)/1.5)] auto-rows-fr grid-flow-col gap-3 overflow-x-auto overscroll-x-contain p-1 max-md:snap-x max-md:snap-mandatory max-md:scroll-px-1 md:mx-0 md:mt-11 md:grid-flow-row md:grid-cols-3 md:gap-6 md:overflow-visible md:p-0">{services.items.map(service => (
-          <article key={service.id} className="service-card relative flex h-full min-w-0 flex-col border border-border border-t-2 border-t-accent-gold bg-card p-3 max-md:snap-start md:min-h-60 md:p-6">
+        <motion.div {...reveal} variants={allowMotion ? cascade : undefined} className="-mx-1 mt-5 grid auto-cols-[calc((100%-0.75rem)/1.5)] auto-rows-fr grid-flow-col gap-3 overflow-x-auto overscroll-x-contain p-1 max-md:snap-x max-md:snap-mandatory max-md:scroll-px-1 md:mx-0 md:mt-11 md:grid-flow-row md:grid-cols-3 md:gap-6 md:overflow-visible md:p-0">{services.items.map(service => (
+          <motion.article variants={item} key={service.id} className="service-card relative flex h-full min-w-0 flex-col border border-border border-t-2 border-t-accent-gold bg-card p-3 max-md:snap-start md:min-h-60 md:p-6">
             <p className="text-xs font-bold uppercase tracking-widest text-accent">{service.duracion_min} minutos</p>
             <h3 className="mt-2 font-display text-2xl leading-none [overflow-wrap:anywhere] md:mt-3 md:text-4xl">{service.nombre}</h3>
             {service.descripcion && <p className="mt-2 pb-3 text-sm leading-relaxed text-muted [overflow-wrap:anywhere] md:mt-3 md:pb-4">{service.descripcion}</p>}
             <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-3">
               <strong className="break-words text-xl tabular-nums text-accent">{currency.format(Number(service.precio_base))}</strong>
-              <button type="button" onClick={onBook} aria-label={`Reservar ${service.nombre}`}
-                className="min-h-11 text-sm font-bold uppercase tracking-wider text-foreground after:absolute after:inset-0 md:min-h-9">Reservar →</button>
+              <TapButton type="button" onClick={onBook} aria-label={`Reservar ${service.nombre}`}
+                className="min-h-11 text-sm font-bold uppercase tracking-wider text-foreground after:absolute after:inset-0 md:min-h-9">Reservar →</TapButton>
             </div>
-          </article>
-        ))}</div>
+          </motion.article>
+        ))}</motion.div>
       )}
     </section>
 
     <EditorialDivider />
     <section id="equipo" data-nav-section tabIndex={-1} className={section} aria-labelledby="team-title">
-      <h2 id="team-title" className={heading}>CONOCE A NUESTRO EQUIPO</h2>
-      <p className="mt-5 max-w-xl font-sans leading-relaxed text-muted">Cada mano tiene su firma. Conoce a quienes dan forma al corte, al degradado y al perfil de tu barba. Retratos de referencia.</p>
+      <motion.h2 {...reveal} variants={item} id="team-title" className={heading}>CONOCE A NUESTRO EQUIPO</motion.h2>
+      <motion.p {...reveal} variants={item} className="mt-5 max-w-xl font-sans leading-relaxed text-muted">Cada mano tiene su firma. Conoce a quienes dan forma al corte, al degradado y al perfil de tu barba. Retratos de referencia.</motion.p>
       {professionals.state === "loading" ? <p role="status" className="mt-10 text-muted">Cargando equipo…</p> : professionals.state === "error" ? <p role="alert" className="mt-10 text-muted">No pudimos cargar el equipo en este momento.</p> : professionals.items.length === 0 ? <p className="mt-10 text-muted">Pronto conocerás a nuestro equipo.</p> : (
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 md:mt-11 md:gap-5 lg:grid-cols-4">{professionals.items.map((person, index) => (
-          <article key={person.id} tabIndex={0} className="team-card grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] grid-rows-[auto_1fr] overflow-hidden rounded border border-accent-gold/25 bg-card focus-visible:outline-accent md:block">
+        <motion.div {...reveal} variants={allowMotion ? cascade : undefined} className="mt-5 grid gap-3 sm:grid-cols-2 md:mt-11 md:gap-5 lg:grid-cols-4">{professionals.items.map((person, index) => (
+          <motion.article variants={item} key={person.id} tabIndex={0} className="team-card grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] grid-rows-[auto_1fr] overflow-hidden rounded border border-accent-gold/25 bg-card focus-visible:outline-accent md:block">
             <div className="contents md:relative md:block md:aspect-[4/5] md:overflow-hidden">
               <img src={person.foto_url || photos.team[index % photos.team.length]} alt={`Retrato referencial de ${person.nombre}`} loading="lazy"
                 className="team-image col-start-1 row-span-2 row-start-1 h-28 w-full object-cover grayscale sepia-[.2] sm:h-32 md:h-full" />
@@ -540,30 +580,33 @@ export default function Landing({ onBook, onBookToday }: Props) {
               </div>
             </div>
             <h3 className="col-start-2 row-start-1 min-w-0 px-3 pb-1 pt-3 font-display text-xl tracking-wider text-foreground [overflow-wrap:anywhere] md:border-t md:border-accent-gold/40 md:px-5 md:py-5 md:text-3xl">{person.nombre}</h3>
-          </article>
-        ))}</div>
+          </motion.article>
+        ))}</motion.div>
       )}
     </section>
 
     <EditorialDivider />
-    <section id="galeria" data-nav-section tabIndex={-1} aria-labelledby="gallery-title">
+    <motion.section {...reveal} variants={item} id="galeria" data-nav-section tabIndex={-1} aria-labelledby="gallery-title">
       <div className={section}>
         <h2 id="gallery-title" className={heading + " text-accent"}>NUESTRO TRABAJO</h2>
         <p className="mt-4 max-w-xl text-muted">Cortes, texturas y acabados que inspiran nuestro oficio. Fotografías de referencia.</p>
         <div className="mt-5 grid grid-flow-row-dense grid-cols-2 gap-2 md:mt-10 md:gap-3 lg:grid-cols-3">
           {photos.gallery.map(item => (
-            <figure key={item.src} tabIndex={0} className="gallery-card relative aspect-square min-w-0 overflow-hidden rounded bg-card focus-visible:outline-accent md:aspect-[4/5]">
-              <img src={item.src} alt={item.alt} loading="lazy" decoding="async" className="gallery-image h-full w-full object-cover grayscale sepia-[.2]" />
-              <div className="photo-shade pointer-events-none absolute inset-0 bg-gradient-to-t from-photo-surface via-photo-surface/55 to-transparent" />
-              <figcaption className="gallery-caption absolute inset-x-2 bottom-2 border-l-2 border-accent-gold bg-card px-2 py-1 font-editorial text-sm italic leading-tight tracking-wide text-foreground [overflow-wrap:anywhere] sm:text-xl md:inset-x-5 md:bottom-5 md:px-3 md:py-2 md:text-3xl">{item.title}</figcaption>
+            <figure key={item.src} data-selected={selectedPhoto === item.src} tabIndex={0} className="gallery-card group relative max-md:focus-visible:[&_.gallery-caption]:opacity-100 aspect-square min-w-0 overflow-hidden rounded bg-card focus-visible:outline-accent md:aspect-[4/5]">
+              <img src={item.src} alt={item.alt} loading="lazy" decoding="async" className="gallery-image max-md:motion-safe:transition-transform max-md:motion-safe:duration-200 max-md:motion-safe:group-data-[selected=true]:scale-[1.03] h-full w-full object-cover grayscale sepia-[.2]" />
+              <div className="max-md:opacity-0 max-md:group-data-[selected=true]:opacity-100 max-md:motion-safe:transition-opacity max-md:motion-safe:duration-200 photo-shade pointer-events-none absolute inset-0 bg-gradient-to-t from-photo-surface via-photo-surface/55 to-transparent" />
+              <button type="button" aria-label={item.title} aria-pressed={selectedPhoto === item.src}
+                onClick={() => setSelectedPhoto(current => current === item.src ? null : item.src)}
+                className="absolute inset-0 z-10 focus-visible:-outline-offset-2 focus-visible:outline-accent md:hidden" />
+              <figcaption className="max-md:opacity-0 max-md:group-data-[selected=true]:opacity-100 max-md:motion-safe:transition-opacity max-md:motion-safe:duration-200 gallery-caption absolute inset-x-2 bottom-2 border-l-2 border-accent-gold bg-card px-2 py-1 font-editorial text-sm italic leading-tight tracking-wide text-foreground [overflow-wrap:anywhere] sm:text-xl md:inset-x-5 md:bottom-5 md:px-3 md:py-2 md:text-3xl">{item.title}</figcaption>
             </figure>
           ))}
         </div>
       </div>
-    </section>
+    </motion.section>
 
     <EditorialDivider />
-    <section id="testimonios" aria-labelledby="reviews-title">
+    <motion.section {...reveal} variants={item} id="testimonios" aria-labelledby="reviews-title">
       <div className={section}>
         <h2 id="reviews-title" className={heading}>LO QUE SE SIENTE</h2>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -590,10 +633,10 @@ export default function Landing({ onBook, onBookToday }: Props) {
           </div>
         </div>
       </div>
-    </section>
+    </motion.section>
 
     <EditorialDivider />
-    <section id="antes-de-tu-visita" className="bg-background" aria-labelledby="visit-policy-title"><div className={section}>
+    <motion.section {...reveal} variants={item} id="antes-de-tu-visita" className="bg-background" aria-labelledby="visit-policy-title"><div className={section}>
       <p className={eyebrow}>Detalles para disfrutar tu experiencia</p>
       <h2 id="visit-policy-title" className={`${heading} mt-4`}>ANTES DE TU VISITA</h2>
       <div className="mt-10 grid gap-4 md:grid-cols-3">
@@ -601,10 +644,10 @@ export default function Landing({ onBook, onBookToday }: Props) {
         <article className="border-t-2 border-accent-gold bg-card p-6"><h3 className="font-display text-3xl text-accent">PUNTUALIDAD</h3><p className="mt-3 leading-relaxed text-muted">Tienes 10 minutos de cortesía después de la hora de tu cita.</p></article>
         <article className="border-t-2 border-accent-gold bg-card p-6"><h3 className="font-display text-3xl text-accent">BEBIDA DE CORTESÍA</h3><p className="mt-3 leading-relaxed text-muted">Disfruta una bebida de cortesía durante tu visita.</p></article>
       </div>
-    </div></section>
+    </div></motion.section>
 
     <EditorialDivider />
-    <section id="visitanos" aria-labelledby="visit-title" className={section}>
+    <motion.section {...reveal} variants={item} id="visitanos" aria-labelledby="visit-title" className={section}>
       <h2 id="visit-title" className={heading}>VISÍTANOS</h2>
       <div className="mt-8 grid gap-8 sm:mt-10 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-center lg:gap-14">
         <div className="overflow-hidden rounded-lg border border-border bg-card shadow-lg shadow-photo-surface/15">
@@ -629,7 +672,7 @@ export default function Landing({ onBook, onBookToday }: Props) {
           </dl>
         </div>
       </div>
-    </section>
+    </motion.section>
 
     <EditorialDivider />
     <footer aria-label="Información de la barbería"
@@ -639,7 +682,7 @@ export default function Landing({ onBook, onBookToday }: Props) {
           <div className="flex flex-col items-start gap-5 sm:col-span-2 lg:col-span-1">
             <Logo />
             <p className="max-w-xs font-editorial text-xl italic leading-relaxed text-foreground">El oficio de verte bien, en un espacio para disfrutar cada visita.</p>
-            <button type="button" onClick={onBook} className={primary}>Reservar Cita</button>
+            <TapButton type="button" onClick={onBook} className={primary}>Reservar Cita</TapButton>
           </div>
           <div>
             <h2 className="text-xs font-bold uppercase tracking-widest text-accent">Ubicación y horario</h2>
@@ -665,8 +708,9 @@ export default function Landing({ onBook, onBookToday }: Props) {
       </div>
     </footer>
 
-    <a data-magnetic href={whatsappLink} target="_blank" rel="noopener noreferrer" aria-label="Escribir por WhatsApp" title="Escríbenos por WhatsApp"
-      className="whatsapp-fab fixed bottom-5 right-5 z-40 flex h-16 w-16 items-center justify-center rounded-full border-2 border-on-gold bg-accent-gold text-on-gold shadow-lg shadow-photo-surface/40 sm:bottom-7 sm:right-7">
+    <a data-magnetic href={whatsappLink} target="_blank" rel="noopener noreferrer" aria-label="Escribir por WhatsApp"
+      className="whatsapp-fab group fixed bottom-5 right-5 z-40 flex size-[3.6rem] md:size-16 items-center justify-center rounded-full border-2 border-on-gold bg-accent-gold text-on-gold shadow-lg shadow-photo-surface/40 sm:bottom-7 sm:right-7">
+      <span aria-hidden="true" className="pointer-events-none absolute right-full mr-3 hidden w-max max-w-[calc(100vw-7rem)] rounded bg-card px-3 py-2 text-sm text-foreground shadow-lg group-hover:block group-focus-visible:block">Escríbenos por WhatsApp</span>
       <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M20.5 11.7a8.5 8.5 0 0 1-12.4 7.5L3 20l1-4.9a8.5 8.5 0 1 1 16.5-3.4Z" />
         <path d="M8.5 8.2c-.4.3-.6.8-.5 1.5.3 2.2 2.8 4.7 5 5.1.7.1 1.2-.1 1.6-.5l.6-1.1-1.9-.9-.8.7c-1.1-.5-2-1.4-2.5-2.5l.7-.8-.9-1.9-1.3.4Z" />

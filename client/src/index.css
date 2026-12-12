@@ -80,7 +80,7 @@ body:has(.landing-motion)::before {
   --shadow-admin: 0 8px 24px rgb(0 0 0 / .13);
 }
 
-:root:has(.landing-motion), .booking-otp, .barber-shell, .management-shell {
+:root:has(.landing-motion), .booking-otp, .barber-shell, .management-shell, .client-shell {
   --background: #161311;
   --card: #221D19;
   --foreground: #E6DFD5;
@@ -91,7 +91,7 @@ body:has(.landing-motion)::before {
   --negative: #FFA2A5;
 }
 
-:root.light:has(.landing-motion), .booking-shell.light .booking-otp, :root.light :is(.barber-shell, .management-shell) {
+:root.light:has(.landing-motion), .booking-shell.light .booking-otp, :root.light :is(.barber-shell, .management-shell, .client-shell) {
   --background: #F3EDE3;
   --card: #FFFDFC;
   --foreground: #1F1B18;
@@ -102,12 +102,12 @@ body:has(.landing-motion)::before {
   --negative: var(--accent-oxblood);
 }
 
-:is(.barber-shell, .management-shell) {
+:is(.barber-shell, .management-shell, .client-shell) {
   --positive: color-mix(in srgb, var(--accent-sage) 58%, var(--foreground));
   --negative: color-mix(in srgb, var(--accent-oxblood) 40%, var(--foreground));
 }
 
-:root.light :is(.barber-shell, .management-shell) {
+:root.light :is(.barber-shell, .management-shell, .client-shell) {
   --positive: color-mix(in srgb, var(--accent-sage) 86%, var(--foreground));
 }
 
@@ -142,11 +142,11 @@ body:has(.landing-motion)::before {
   .admin-input { @apply block min-w-0 w-full rounded border border-admin-border bg-admin-bg px-3 py-2.5 text-admin-text outline-none placeholder:text-admin-muted focus:border-admin-accent focus:ring-1 focus:ring-admin-accent disabled:opacity-60; }
   .admin-action { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded border border-admin-border px-3 py-2 text-sm font-bold text-admin-accent hover:bg-gold/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-admin-accent disabled:opacity-50; }
   .admin-primary { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded bg-gold px-4 py-2.5 text-sm font-bold text-carbon hover:bg-[#DBC08D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-admin-accent disabled:opacity-50; }
-  :where(.management-shell) .admin-surface { @apply border-border bg-card; }
-  :where(.management-shell) .admin-input { @apply border-border bg-background text-foreground placeholder:text-muted focus:border-accent focus:ring-accent; }
-  :where(.management-shell) .admin-action { @apply border-border text-accent hover:bg-accent-gold/15 focus-visible:outline-accent; }
-  :where(.management-shell) .admin-primary { @apply bg-accent-gold text-on-gold hover:opacity-90 focus-visible:outline-accent; }
-  :where(.management-shell) .admin-primary:hover {
+  :where(.management-shell, .client-shell) .admin-surface { @apply border-border bg-card; }
+  :where(.management-shell, .client-shell) .admin-input { @apply border-border bg-background text-foreground placeholder:text-muted focus:border-accent focus:ring-accent; }
+  :where(.management-shell, .client-shell) .admin-action { @apply border-border text-accent hover:bg-accent-gold/15 focus-visible:outline-accent; }
+  :where(.management-shell, .client-shell) .admin-primary { @apply bg-accent-gold text-on-gold hover:opacity-90 focus-visible:outline-accent; }
+  :where(.management-shell, .client-shell) .admin-primary:hover {
     background-color: var(--accent-gold);
   }
   .admin-action-destructive { @apply border-accent-oxblood text-negative focus-visible:outline-negative; }
@@ -165,12 +165,48 @@ body:has(.landing-motion)::before {
 .admin-badge[data-status="en_atencion"] { color: #e0ccff; background: rgb(144 102 210 / .19); }
 .admin-badge[data-status="completada"] { color: rgb(var(--color-positive)); background: rgb(49 160 105 / .16); }
 .admin-badge[data-status="cancelada"] { color: rgb(var(--color-negative)); background: rgb(193 41 46 / .14); }
-:root.light .client-shell .admin-badge[data-status="confirmada"] { color: #14567f; }
-:root.light .client-shell .admin-badge[data-status="en_atencion"] { color: #643a93; }
+.client-shell .admin-input {
+  @apply min-h-12 rounded-xl border-border bg-background/50 px-4 text-base text-foreground placeholder:text-muted focus:border-accent-gold focus:ring-accent-gold motion-safe:transition-colors;
+}
+.client-shell .admin-input:read-only { @apply text-muted; }
+.client-passport::before {
+  content: "";
+  @apply pointer-events-none absolute inset-0;
+  background: radial-gradient(ellipse at 100% 0%, rgb(201 169 110 / .2), transparent 60%),
+    repeating-linear-gradient(135deg, transparent 0 8px, rgb(201 169 110 / .06) 8px 9px);
+}
 
-.client-passport {
-  background-image: radial-gradient(ellipse at 100% 0%, rgb(201 169 110 / .2), transparent 65%),
-    repeating-linear-gradient(135deg, transparent 0 10px, rgb(201 169 110 / .065) 10px 11px);
+.login-dialog .login-input { @apply h-11 min-w-0 py-2; }
+.login-dialog label[for] { @apply mb-1; }
+.login-dialog form > div { min-width: 0; }
+.login-dialog button[type="submit"] { @apply min-h-11 px-2 py-2; }
+html:has(.login-dialog) { overflow: hidden; }
+
+/* En teléfonos bajos conservamos los campos, el consentimiento y el cambio de modo. */
+@media (max-height: 700px) {
+  .login-dialog { max-height: calc(100dvh - 1rem); }
+  .login-dialog .auth-body { @apply p-3; }
+  .auth-body > p, .auth-body > div:first-child p { display: none; }
+  .auth-body h2 { @apply mt-0 text-3xl; }
+  .auth-body form { @apply mt-2 gap-2; }
+  .auth-body .auth-form-enter > p { @apply mt-0 text-xs; }
+  .auth-register > label { @apply text-xs; }
+  .auth-register ul { @apply justify-between gap-x-1; }
+  .auth-register li { @apply text-[11px]; }
+  .auth-register li span { @apply size-3; }
+}
+
+@media (max-height: 400px) {
+  .login-dialog { max-width: 36rem; }
+  .login-dialog .auth-body { @apply px-3 py-1; }
+  .auth-body h2 { @apply text-2xl; }
+  .auth-body form { @apply mt-1 grid-cols-2 gap-x-3 gap-y-1; }
+  .auth-body form > :not(div) { grid-column: 1 / -1; }
+  .auth-body form label[for] { @apply mb-0 text-[11px] tracking-normal; }
+  .auth-body .login-input { @apply h-10 pl-2; }
+  .auth-body form a { @apply mt-1 block; }
+  .auth-body .auth-form-enter > p button { @apply min-h-8; }
+  .auth-body form button[type="submit"] { @apply min-h-10; }
 }
 
 /* El recibo se monta directamente en body antes de abrir el cuadro de impresión. */
@@ -251,9 +287,12 @@ body:has(.landing-motion)::before {
 
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   .landing-motion, .landing-motion a, .landing-motion button { cursor: none; }
-  .experience-card { transition: transform 450ms cubic-bezier(.34, 1.56, .64, 1); }
+  .experience-card { transition: transform 450ms cubic-bezier(.16, 1, .3, 1); }
   .experience-card:hover { transform: translateY(-5px) scale(1.015); }
 }
+
+html:has(#landing-menu[open]) { overflow: hidden; }
+#landing-menu, #landing-menu :is(a, button) { cursor: auto; }
 
 .service-card:focus-within {
   outline: 2px solid var(--accent);
@@ -273,8 +312,10 @@ body:has(.landing-motion)::before {
 }
 
 @media (min-width: 768px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .team-card, .team-image, .gallery-image { transition: transform 300ms ease; }
-  .team-card:hover { transform: translateY(-8px); }
+  /* El hover no interfiere con la transformación de entrada. */
+  .team-card { transition: translate 300ms ease; }
+  .team-image, .gallery-image { transition: transform 300ms ease; }
+  .team-card:hover { translate: 0 -8px; }
   .photo-shade, .team-bio { transition: opacity 300ms ease; }
   .specialty-chip, .gallery-caption {
     transform: translateY(10px);
@@ -293,8 +334,8 @@ body:has(.landing-motion)::before {
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .service-card { transition: transform 180ms ease; }
-  .service-card:hover { transform: translateY(-3px); }
+  .service-card { transition: translate 180ms ease; }
+  .service-card:hover { translate: 0 -3px; }
 }
 
 .map-frame { filter: grayscale(1) invert(.9) contrast(.9); }
