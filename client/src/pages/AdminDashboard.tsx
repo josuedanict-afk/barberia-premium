@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowUpRight, CalendarDays, CalendarOff, Check, Clock3, CreditCard, LogOut, Moon, Search, Scissors, Shield, Sun, UserRound, Wallet, X } from "lucide-react";
+import { ArrowUpRight, CalendarDays, CalendarOff, Check, Clock3, CreditCard, LogOut, Moon, Search, Scissors, Shield, Sun, UserRound, Users, Wallet, X } from "lucide-react";
 import AdminBlocks from "./AdminBlocks";
 import AdminCaja from "./AdminCaja";
 import AdminProfile from "./AdminProfile";
+import AdminUsers from "./AdminUsers";
 import AdminPayments from "../components/AdminPayments";
+import AppointmentStatusBadge from "../components/AppointmentStatusBadge";
 import CancelAppointmentDialog, { canCancelFutureAppointment } from "../components/CancelAppointmentDialog";
 import { useAdminReceipt } from "../components/AdminReceipt";
 import { adminJson, branchDay, staffRoles, type StaffProfile } from "../lib/admin";
@@ -33,7 +35,7 @@ type StaffSessionProfile = Omit<StaffProfile, "telefono" | "avatar_url"> & { tel
 const profileEndpoint = "/api/admin/profile";
 const views = [
   ["agenda", "Agenda", CalendarDays], ["payments", "Finanzas / Cobros", CreditCard], ["blocks", "Bloqueos", CalendarOff],
-  ["cash", "Caja", Wallet], ["profile", "Perfil", UserRound],
+  ["cash", "Caja", Wallet], ["users", "Usuarios", Users], ["profile", "Perfil", UserRound],
 ] as const;
 
 function isStaffProfile(value: unknown): value is StaffSessionProfile {
@@ -382,14 +384,14 @@ export default function AdminDashboard() {
           <a className="admin-action" href="/">Ver sitio público <ArrowUpRight aria-hidden="true" size={15} /></a>
         </div>
       </header>
-      {profile && loginNotice && <div role="status" className="admin-surface mb-5 flex items-center justify-between gap-4 px-4 py-2 text-sm"><span>{loginNotice}</span><button type="button" onClick={() => setLoginNotice("")} aria-label="Cerrar aviso" className="admin-action"><X aria-hidden="true" size={17} /></button></div>}
+      {profile && loginNotice && <div role="status" className="admin-surface mb-5 flex items-center justify-between gap-4 px-4 py-2 text-sm text-positive"><span>{loginNotice}</span><button type="button" onClick={() => setLoginNotice("")} aria-label="Cerrar aviso" className="admin-action"><X aria-hidden="true" size={17} /></button></div>}
       {!token ? <form onSubmit={login} className="admin-surface max-w-md space-y-4 p-6">
         <h2 className="font-display text-3xl">Acceso de staff</h2>
         <label className="block text-sm">Correo<input required type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className="admin-input mt-1" /></label>
         <label className="block text-sm">Contraseña<input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="admin-input mt-1" /></label>
         <button disabled={loggingIn} className="admin-primary">{loggingIn ? "Ingresando…" : "Ingresar"}</button>
       </form> : !profile ? <div className="space-y-4">
-        <p role={sessionError ? "alert" : "status"}>{sessionError || "Validando sesión…"}</p>
+        <p role={sessionError ? "alert" : "status"} className={sessionError ? "text-negative" : undefined}>{sessionError || "Validando sesión…"}</p>
         {sessionError && <button onClick={() => { setSessionError(""); setSessionRetry(value => value + 1); }} className="admin-action mr-2">Reintentar</button>}
         {sessionError && <button onClick={() => void logout()} disabled={closingSession} className="admin-action"><LogOut aria-hidden="true" size={16} /> {closingSession ? "Cerrando sesión…" : "Cerrar sesión"}</button>}
       </div> : <div className="grid items-start gap-5 lg:grid-cols-[13.5rem_minmax(0,1fr)] xl:gap-8">
@@ -398,7 +400,10 @@ export default function AdminDashboard() {
             <p className="truncate text-sm font-bold" title={profile.sucursal ?? undefined}>{profile.sucursal ?? "Sin sucursal asignada"}</p>
             <p className="mt-0.5 text-xs text-muted">{staffRoles[profile.rol]}</p>
           </div>
-          {views.filter(([id]) => profile.rol !== "profesional" || (id !== "cash" && id !== "payments")).map(([id, label, Icon]) =>
+          {views.filter(([id]) => {
+            if (id === "users") return profile.rol === "admin";
+            return profile.rol !== "profesional" || (id !== "cash" && id !== "payments");
+          }).map(([id, label, Icon]) =>
             <button key={id} type="button" aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}
               className={`flex min-h-11 items-center gap-2 rounded border-l-2 px-3 py-2.5 text-left text-sm font-bold hover:bg-accent-gold/10 focus-visible:outline-accent ${view === id ? "border-accent-gold bg-accent-gold/15 text-accent" : "border-transparent text-foreground"}`}>
               <Icon aria-hidden="true" size={17} className="shrink-0" />{label}
@@ -463,8 +468,8 @@ export default function AdminDashboard() {
                     (profile?.rol === "admin" && item.estado === "en_atencion"));
                   const action = nextAction[item.estado];
                   return <tr key={item.id}
-                  className="block border-b border-border p-4 last:border-b-0 hover:bg-accent-gold/10 focus-within:bg-accent-gold/10 md:table-row md:p-0">
-                  <td className="block whitespace-nowrap py-1 font-bold md:table-cell md:px-4 md:py-3">
+                  className="group block border-b border-border p-4 last:border-b-0 hover:bg-accent-gold/10 focus-within:bg-accent-gold/10 max-md:border-l-2 max-md:border-l-transparent max-md:hover:border-l-accent-terracotta max-md:focus-within:border-l-accent-terracotta md:table-row md:p-0">
+                  <td className="block whitespace-nowrap py-1 font-bold md:table-cell md:border-l-2 md:border-l-transparent md:px-4 md:py-3 md:group-hover:border-l-accent-terracotta md:group-focus-within:border-l-accent-terracotta">
                     {new Date(item.inicio_en).toLocaleDateString("es-VE", { timeZone: item.zona_horaria })}
                     <span className="block text-xs text-muted">{hour(item.inicio_en, item.zona_horaria)}–{hour(item.fin_en, item.zona_horaria)}</span>
                   </td>
@@ -472,7 +477,7 @@ export default function AdminDashboard() {
                   <td className="block py-1 md:table-cell md:px-4 md:py-3"><span className="mr-2 text-muted md:hidden">Servicio:</span>{item.servicio_nombre}</td>
                   <td className="block py-1 md:table-cell md:px-4 md:py-3"><span className="mr-2 text-muted md:hidden">Profesional:</span>{item.profesional_nombre}</td>
                   <td className="block py-1 md:table-cell md:px-4 md:py-3">
-                    <span data-status={item.estado} className="admin-badge inline-block whitespace-nowrap rounded px-2 py-1 text-xs font-bold">{statusLabels[item.estado] ?? item.estado}</span>
+                    <AppointmentStatusBadge status={item.estado} label={statusLabels[item.estado] ?? item.estado} />
                     {pending && <span className="mt-1 block whitespace-nowrap text-xs text-accent">Por confirmar</span>}
                   </td>
                   <td className="block pt-2 md:table-cell md:px-4 md:py-3">
@@ -489,7 +494,7 @@ export default function AdminDashboard() {
                         className="admin-action whitespace-nowrap">{item.estado === "completada" ? "Cobrar" : "Completar y Cobrar"}</button>
                       : item.estado === "completada" ? <Check aria-label="Cobro completado" size={18} className="text-positive" />
                       : !canManual && !canCancel && <span className="text-muted">—</span>}
-                    {canCancel && <button type="button" disabled={updatingAgenda} className="admin-action border-negative/50 text-negative"
+                    {canCancel && <button type="button" disabled={updatingAgenda} className="admin-action admin-action-destructive"
                       onClick={() => setCancelAppointment(item)}>Cancelar cita</button>}
                     </div>
                   </td>
@@ -502,13 +507,14 @@ export default function AdminDashboard() {
         {view === "payments" && <AdminPayments token={token} branch={profile.sucursal} printReceipt={printReceipt} />}
         {view === "blocks" && <AdminBlocks token={token} canEdit={profile.rol !== "profesional"} notify={notifyStaff} />}
         {view === "cash" && <AdminCaja token={token} canClose={profile.rol === "admin"} branch={profile.sucursal} notify={notifyStaff} printReceipt={printReceipt} />}
+        {view === "users" && profile.rol === "admin" && <AdminUsers token={token} timeZone={profile.zona_horaria ?? "America/Caracas"} notify={notifyStaff} />}
         {view === "profile" && <AdminProfile token={token} profile={profile} notify={notifyStaff} onUnauthorized={rejectSession}
           onAvatarChange={url => { if (localStorage.getItem("staff_token") === token) setProfile(current => current && { ...current, avatar_url: url }); }}
           onSaved={updated => { if (localStorage.getItem("staff_token") === token) setProfile(current => current && { ...updated, avatar_url: current.avatar_url }); }} />}
         </motion.div>
       </div>}
       {error && <p role="alert" className="mt-4 rounded border border-negative/50 p-4 text-negative">{error}</p>}
-      {toast && <div role={toast.kind === "error" ? "alert" : "status"} className={`admin-surface admin-toast fixed right-4 top-4 z-[60] max-w-[calc(100%-2rem)] px-5 py-3 sm:max-w-sm ${toast.kind === "error" ? "text-negative" : "text-foreground"}`}>{toast.message}</div>}
+      {toast && <div role={toast.kind === "error" ? "alert" : "status"} className={`admin-surface admin-toast fixed right-4 top-4 z-[60] max-w-[calc(100%-2rem)] border-l-2 px-5 py-3 sm:max-w-sm ${toast.kind === "error" ? "border-l-accent-oxblood text-negative" : "border-l-accent-sage text-positive"}`}>{toast.message}</div>}
       {cancelAppointment && <CancelAppointmentDialog name={cancelAppointment.cliente_nombre} reasonRequired={cancelAppointment.estado === "en_atencion"}
         onClose={() => setCancelAppointment(null)} onConfirm={reason => cancelFromAgenda(cancelAppointment, reason)} />}
       {manualAppointment && <dialog ref={manualDialog} aria-labelledby="admin-confirm-title" aria-describedby="admin-confirm-help"

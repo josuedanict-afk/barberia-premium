@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "framer-motion";
 import { ArrowUpRight, Calendar, LogOut, Scissors, User, Wallet } from "lucide-react";
+import AppointmentStatusBadge from "../components/AppointmentStatusBadge";
 import BarberPassport from "../components/BarberPassport";
 import CancelAppointmentDialog, { canCancelFutureAppointment } from "../components/CancelAppointmentDialog";
 import ProfileAvatar from "../components/ProfileAvatar";
@@ -240,7 +241,7 @@ export default function BarberDashboard() {
         </div>
       </header>
       {onBreak && <p className="mt-4 border-l-2 border-border bg-card px-4 py-3 text-sm text-muted">Estás en descanso.</p>}
-      {message && <p role="status" className="mt-4 text-sm text-accent">{message}</p>}
+      {message && <p role="status" className="mt-4 text-sm text-positive">{message}</p>}
       {error && !selected && <div className="mt-4 flex flex-wrap items-center gap-3">
         <p role="alert" className="text-sm text-negative">{error}</p>
         {ready && <button type="button" className="admin-action" onClick={() => { setError(""); refresh(); }}>Actualizar agenda</button>}
@@ -282,7 +283,7 @@ export default function BarberDashboard() {
                       {upcoming.map(item => <li key={item.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-3">
                         <time className="text-sm font-bold text-accent" dateTime={item.inicio_en}>{dateLabel(item.fecha_local)} · {appointmentTime(item.inicio_en)}</time>
                         <span className="min-w-0 flex-1 basis-36 break-words"><strong>{item.cliente_nombre}</strong> <span className="text-sm text-muted">· {item.servicio_nombre}</span></span>
-                        <span className="text-sm text-muted">{appointmentLabels[item.estado]}</span>
+                        <AppointmentStatusBadge status={item.estado} label={appointmentLabels[item.estado]} />
                       </li>)}
                     </ul> : <p className="mt-3 text-sm text-muted" role="status">{upcoming ? "No tienes citas próximas." : "Consultando próximas citas…"}</p>}
                   </motion.section>
@@ -305,16 +306,17 @@ export default function BarberDashboard() {
                 {agendaError ? <div className={surface}><p role="alert" className="text-negative">{agendaError}</p>
                   <button type="button" className="admin-action mt-3" onClick={refresh}>Reintentar</button></div>
                   : agendaItems?.length ? <ul className="divide-y divide-border border-y border-border">
-                  {agendaItems.map(item => <li key={item.id} className="flex flex-wrap items-center gap-x-3">
+                  {agendaItems.map(item => <li key={item.id}
+                    className="flex flex-wrap items-center gap-x-3 border-l-2 border-l-transparent hover:border-l-accent-terracotta focus-within:border-l-accent-terracotta">
                     <button type="button" disabled={!canOpen(item)} onClick={() => { setError(""); setPassportId(item.id); }}
                       className="flex min-w-0 flex-1 basis-60 flex-wrap items-center gap-x-5 gap-y-2 px-2 py-4 text-left enabled:hover:bg-card focus-visible:outline-accent">
                       <time className="shrink-0 font-display text-2xl text-accent" dateTime={item.inicio_en}>{appointmentTime(item.inicio_en)}</time>
                       <span className="min-w-0 flex-1 basis-32 break-words"><strong className="block">{item.cliente_nombre}</strong><span className="text-sm text-muted">{item.servicio_nombre}</span></span>
-                      <span className="text-sm text-muted">{appointmentLabels[item.estado]}</span>
+                      <AppointmentStatusBadge status={item.estado} label={appointmentLabels[item.estado]} />
                       {canOpen(item) && <ArrowUpRight size={16} aria-hidden="true" />}
                     </button>
                     {canCancelFutureAppointment(item, now.getTime()) && <button type="button" disabled={busy}
-                      className="admin-action mb-2 border-admin-negative/50 text-admin-negative sm:mb-0"
+                      className="admin-action admin-action-destructive mb-2 sm:mb-0"
                       onClick={() => setCancelAppointment(item)}>Cancelar cita</button>}
                   </li>)}
                 </ul> : <p className={surface} role="status">{agendaItems ? "No tienes citas para esta fecha." : "Consultando agenda…"}</p>}

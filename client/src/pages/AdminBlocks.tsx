@@ -161,7 +161,7 @@ export default function AdminBlocks({ token, canEdit, notify }: { token: string;
             <p className="font-bold">{block.motivo}</p>
             <p className="mt-1 text-muted">{block.profesional_nombre ?? "Toda la sucursal"} · {branchDateTime(block.inicio_en, context.zona_horaria)} – {branchDateTime(block.fin_en, context.zona_horaria)}</p>
           </div>
-          {canEdit && <button type="button" disabled={busy} onClick={() => void removeBlock(block)} className="admin-action !text-negative">
+          {canEdit && <button type="button" disabled={busy} onClick={() => void removeBlock(block)} className="admin-action admin-action-destructive">
             <Trash2 aria-hidden="true" size={16} /> Eliminar bloqueo
           </button>}
         </li>)}</ul>}

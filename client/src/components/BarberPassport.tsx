@@ -62,7 +62,7 @@ export default function BarberPassport({ appointment, token, reduced, busy, erro
           {passport.historial.length > 0 && <div><p className="font-bold">Tus notas anteriores</p><ul className="mt-2 list-disc space-y-2 pl-5 text-sm text-muted">
             {passport.historial.map((item, index) => <li key={index} className="whitespace-pre-wrap break-words">{item}</li>)}
           </ul></div>}
-        </> : <p role={failed ? "alert" : "status"} className="text-sm text-muted">{failed ? "No pudimos cargar el pasaporte." : "Cargando pasaporte…"}</p>}
+        </> : <p role={failed ? "alert" : "status"} className={`text-sm ${failed ? "text-negative" : "text-muted"}`}>{failed ? "No pudimos cargar el pasaporte." : "Cargando pasaporte…"}</p>}
       </div>
       {error && <p role="alert" className="mb-4 text-sm text-negative">{error}</p>}
       {appointment.estado === "confirmada" && <button type="button" disabled={busy} className="admin-primary" onClick={() => void onChange(appointment)}>Iniciar Atención</button>}

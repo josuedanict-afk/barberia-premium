@@ -4,8 +4,10 @@ import { cancellationDeadlineError } from "../lib/appointmentCancellation.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireRole } from "../middleware/rbac.js";
 import { emailPattern, phonePattern } from "../lib/otp.js";
+import { adminUsersRouter } from "./adminUsers.js";
 
 export const adminRouter = Router();
+adminRouter.use("/users", adminUsersRouter);
 const transitions: Record<string, string[]> = {
   pendiente: ["confirmada", "cancelada"],
   confirmada: ["en_atencion", "cancelada", "no_asistio"],

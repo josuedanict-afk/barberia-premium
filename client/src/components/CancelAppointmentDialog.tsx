@@ -48,7 +48,7 @@ export default function CancelAppointmentDialog({ name, reasonRequired, onClose,
       {error && <p role="alert" className="text-sm text-negative">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" autoFocus onClick={onClose} disabled={busy} className="admin-action">Volver</button>
-        <button type="submit" disabled={busy || (reasonRequired && !reason.trim())} className="admin-action border-negative text-negative">
+        <button type="submit" disabled={busy || (reasonRequired && !reason.trim())} className="admin-action admin-action-destructive">
           {busy ? "Cancelando…" : "Confirmar cancelación"}
         </button>
       </div>

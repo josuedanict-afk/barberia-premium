@@ -379,3 +379,36 @@
 - Agenda, Finanzas, Caja, Bloqueos, Perfil y los diálogos usan los colores semánticos de la paleta compartida. Los fondos cambian entre espresso y pergamino; tarjetas, tablas, campos y estados responden al tema guardado. Los títulos principales usan Bebas Neue y los comprobantes mantienen la presentación para impresión.
 - «Cerrar sesión» elimina el token de staff y vuelve de inmediato a la landing. La petición de revocación continúa durante la navegación mediante `keepalive`.
 - `npm run build` en `client/` correcto. Brave verificó superficies y campos en ambos temas, las cinco vistas, confirmación manual, cancelación, cobro e impresión. Con una demora simulada de 2.6 segundos en la revocación, el navegador volvió a la landing antes de la respuesta y el token anterior terminó devolviendo HTTP 401.
+
+## Ticket 56 · Gestión de clientes y barberos
+
+- `GET /api/admin/users?role=cliente|profesional`, `PUT /api/admin/users/:id` y `PATCH /api/admin/users/:id/status` requieren una cuenta activa con rol `admin`. El listado incluye clientes sin sucursal. La API valida los campos, los contactos duplicados y la precisión de la comisión.
+- La sección Usuarios de `/admin` incluye las pestañas Barberos y Clientes, búsqueda inmediata, edición y confirmación de baja. Los diálogos respetan la preferencia de movimiento reducido y el panel muestra notificaciones de éxito o error.
+- La baja solo cambia `usuarios.activo`, bloquea el acceso con esa cuenta y la excluye de las reservas nuevas. Las citas existentes conservan sus vínculos y la comisión que se guardó al reservar.
+- `npm run build` pasó en la raíz y en `client/`. `npm test` aprobó 42 pruebas, incluidas las de permisos en las tres rutas, edición, duplicados, baja, reactivación e historial de citas. La comprobación visual quedó pendiente porque Brave en modo sin interfaz agotó el tiempo de espera.
+
+## Ticket 57 · Contacto, Visítanos, pie de página y OTP
+
+- La landing usa Barinas, Venezuela, y el teléfono `0412-522 3360` como valores predeterminados. El teléfono se puede marcar desde Visítanos y el pie de página. El enlace flotante y el del pie abren `https://wa.me/584125223360`. Los valores públicos están en `client/.env.example`.
+- Visítanos muestra el mapa de Barinas en una tarjeta con borde, esquinas redondeadas, sombra y un enlace a Google Maps. El pie usa un degradado radial tenue y alinea el logotipo, el texto y el botón de reserva.
+- Los iconos de redes muestran un tooltip al pasar el puntero o enfocarlos con el teclado. El dorado se aplica en ambos casos y la escala respeta la preferencia de movimiento reducido. Las URLs oficiales se configuran con las variables `VITE_*_URL`. Hasta entonces, cada icono abre la página principal de su plataforma.
+- El diálogo OTP omite el aviso de prueba en todos los entornos. `npm run build` pasó en `client/`. Se comprobaron los enlaces y el destino del iframe en el HTML renderizado, el CSS generado y la ausencia del aviso en los archivos de producción.
+
+## Ticket 58 · Acentos de color en los paneles y la landing
+
+- Las agendas de administración y del barbero usan dorado para Pendiente, salvia para Confirmada, oxblood para Cancelada y No asistió, y gris cálido para Completada. Los avisos de éxito usan salvia y los errores usan oxblood. Los botones destructivos llevan borde oxblood y la confirmación manual conserva el dorado.
+- La landing conserva el dorado en los iconos sociales y añade terracota en sus tooltips y en una línea bajo «La Experiencia». El botón flotante de WhatsApp usa verde bosque con icono crema.
+- `npm run build` pasó en `client/`. El contraste calculado de las combinaciones evaluadas fue de al menos 5.01:1 en ambos temas.
+
+## Bugfix visual · Acentos visibles y botón flotante de WhatsApp
+
+- Las agendas comparten un componente de insignias con clases Tailwind estáticas. Confirmada usa salvia sólido, Cancelada y No asistió usan oxblood sólido, y Completada usa gris oscuro. El borde izquierdo terracota aparece al pasar el puntero o enfocar un control de la fila.
+- WhatsApp usa fondo esmeralda `#128C7E` e icono blanco. El hover aclara el fondo y amplía el botón con movimiento habilitado. La landing registra «Colores de acento cargados» al montarse.
+- `npm run build` pasó en `client/`. Se verificaron las clases en el CSS de producción, las insignias en el HTML renderizado y los estilos de color de los controles. El contraste mínimo calculado fue de 5.36:1 para el texto de las insignias y de 3.74:1 para el icono de WhatsApp.
+
+## Bugfix visual · Botón de WhatsApp en dorado
+
+- El botón flotante usa el dorado `#C5A880`, un icono oscuro centrado, esquinas suaves y una sombra difusa. Se retiró el pulso exterior. El tooltip «Escríbenos» aparece a la izquierda con el puntero o el foco de teclado. La escala al 105 % respeta la preferencia de movimiento reducido.
+- `npm run build` pasó en `client/`. Se comprobó el centrado del SVG en el HTML renderizado y la ausencia del pulso en el CSS de producción. El contraste calculado del icono fue de 8.18:1.
+
+- Ajuste posterior: se restauró el diseño circular dorado original, con borde oscuro, sombra, efecto magnético y pulso dorado. `npm run build` volvió a pasar en `client/`.

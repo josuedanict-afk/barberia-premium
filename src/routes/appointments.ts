@@ -188,6 +188,9 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
       // El bloqueo del profesional serializa reservas aun cuando no existen citas en el rango.
       const locked = await client.query<Professional>("SELECT porcentaje_comision, activo FROM perfiles_profesional WHERE usuario_id = $1 FOR UPDATE", [candidate.usuario_id]);
       if (!locked.rows[0]?.activo) continue;
+      // La cuenta puede desactivarse después de consultar los candidatos.
+      const account = await client.query("SELECT 1 FROM usuarios WHERE id = $1 AND activo", [candidate.usuario_id]);
+      if (!account.rowCount) continue;
       const schedules = await client.query<{ start_min: number; end_min: number }>(`SELECT (EXTRACT(EPOCH FROM hora_inicio) / 60)::int AS start_min, (EXTRACT(EPOCH FROM hora_fin) / 60)::int AS end_min
         FROM horarios_profesional WHERE profesional_id = $1 AND dia_semana = $2`, [candidate.usuario_id, wall.day]);
       const scheduled = schedules.rows.some((schedule) => {
