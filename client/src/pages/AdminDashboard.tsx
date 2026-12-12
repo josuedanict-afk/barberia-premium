@@ -6,6 +6,9 @@ import AdminCaja from "./AdminCaja";
 import AdminProfile from "./AdminProfile";
 import AdminUsers from "./AdminUsers";
 import AdminPayments from "../components/AdminPayments";
+import MobilePanelNav from "../components/MobilePanelNav";
+import PanelRowsSkeleton from "../components/PanelRowsSkeleton";
+import SheetCloseButton from "../components/SheetCloseButton";
 import AppointmentStatusBadge from "../components/AppointmentStatusBadge";
 import CancelAppointmentDialog, { canCancelFutureAppointment } from "../components/CancelAppointmentDialog";
 import { useAdminReceipt } from "../components/AdminReceipt";
@@ -94,6 +97,7 @@ export default function AdminDashboard() {
   const [cancelAppointment, setCancelAppointment] = useState<Appointment | null>(null);
   const [manualError, setManualError] = useState("");
   const manualDialog = useRef<HTMLDialogElement>(null);
+  const paymentDialog = useRef<HTMLDialogElement>(null);
   const [agendaNow, setAgendaNow] = useState(Date.now);
   const branchToday = branchDay(profile?.zona_horaria ?? "America/Caracas", new Date(agendaNow));
   const defaultPeriod = !dateFrom && !dateTo;
@@ -117,12 +121,11 @@ export default function AdminDashboard() {
   }, [validated, view]);
 
   useLayoutEffect(() => {
-    // El diálogo nativo mantiene el foco dentro de la solicitud de código.
-    if (!manualAppointment) return;
-    const dialog = manualDialog.current;
+    // El diálogo nativo mantiene el foco dentro de la acción activa.
+    const dialog = manualDialog.current ?? paymentDialog.current;
     dialog?.showModal();
     return () => dialog?.close();
-  }, [manualAppointment]);
+  }, [manualAppointment, paymentAppointment]);
 
   useEffect(() => {
     if (!token) return;
@@ -364,17 +367,45 @@ export default function AdminDashboard() {
     item.estado === "cancelada" ? total : total + Math.round(Number(item.precio_aplicado) * 100), 0);
   const summaryReady = !loading && (!error || appointments.length > 0);
   const canManageConfirmation = profile?.rol === "admin" || profile?.rol === "recepcion";
+  const visibleViews = views.filter(([id]) => {
+    if (id === "users") return profile?.rol === "admin";
+    return profile?.rol !== "profesional" || (id !== "cash" && id !== "payments");
+  });
+
+  function agendaActions(item: Appointment) {
+    const canManual = canManageConfirmation && (awaitingConfirmation(item, agendaNow) ||
+      (item.estado === "pendiente" && Date.parse(item.inicio_en) > agendaNow));
+    const canCancel = canManageConfirmation && (canCancelFutureAppointment(item, agendaNow) ||
+      (profile?.rol === "admin" && item.estado === "en_atencion"));
+    const action = nextAction[item.estado];
+    return <div className="flex flex-wrap items-center gap-2">
+      {canManual && <button type="button" disabled={updatingId !== null} title="Confirmar Manualmente"
+        aria-label={`Confirmar Manualmente la cita de ${item.cliente_nombre}`}
+        onClick={() => { setManualError(""); setManualAppointment(item); }} className="admin-action min-h-11">
+        <Shield aria-hidden="true" size={17} className="shrink-0" /> Confirmar manualmente
+      </button>}
+      {action ? <button type="button" disabled={updatingId !== null} onClick={() => updateStatus(item)} className="admin-action min-h-11">
+        {updatingId === item.id ? "Guardando…" : action.label}</button>
+        : item.estado === "en_atencion" || (item.estado === "completada" && item.cobrada === false) ? <button type="button" disabled={paying}
+          onClick={() => { setPaymentAppointment(item); setTip("0"); setPaymentMethod("efectivo"); setPaymentError(""); }}
+          className="admin-action min-h-11">{item.estado === "completada" ? "Cobrar" : "Completar y Cobrar"}</button>
+        : item.estado === "completada" ? <Check aria-label="Cobro completado" size={18} className="text-positive" />
+        : !canManual && !canCancel && <span className="text-muted md:inline-block hidden">—</span>}
+      {canCancel && <button type="button" disabled={updatingAgenda} className="admin-action admin-action-destructive min-h-11"
+        onClick={() => setCancelAppointment(item)}>Cancelar cita</button>}
+    </div>;
+  }
 
   const ThemeIcon = theme === "dark" ? Sun : Moon;
   const themeLabel = theme === "dark" ? "Activar tema claro" : "Activar tema oscuro";
   const enter = reducedMotion ? false : { opacity: 0, y: 8 };
 
-  return <main className="admin-shell management-shell min-h-screen bg-background px-4 py-6 font-sans text-foreground sm:px-8">
+  return <main className={`admin-shell management-shell min-h-screen bg-background px-4 pt-4 font-sans text-foreground sm:px-6 md:pt-6 lg:px-8 ${profile ? "mobile-bottom-space" : "pb-4 md:pb-6"}`}>
     <div className="mx-auto max-w-screen-2xl">
       <header className="mb-7 flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
         <div>
           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-accent"><Scissors aria-hidden="true" size={17} /> Barbería Premium</p>
-          <h1 className="mt-2 font-display text-4xl tracking-wide sm:text-5xl">Panel de gestión</h1>
+          <h1 className="mt-2 font-display text-3xl tracking-wide md:text-5xl">Panel de gestión</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" aria-label={themeLabel} title={themeLabel} className="admin-action aspect-square" onClick={toggleTheme}>
@@ -382,11 +413,13 @@ export default function AdminDashboard() {
               transition={{ duration: reducedMotion ? 0 : 0.2 }}><ThemeIcon aria-hidden="true" size={19} /></motion.span>
           </button>
           <a className="admin-action" href="/">Ver sitio público <ArrowUpRight aria-hidden="true" size={15} /></a>
+          {profile && <button type="button" className="admin-action min-h-11 md:hidden" aria-label="Cerrar sesión"
+            onClick={() => void logout()} disabled={closingSession}><LogOut aria-hidden="true" size={17} /></button>}
         </div>
       </header>
       {profile && loginNotice && <div role="status" className="admin-surface mb-5 flex items-center justify-between gap-4 px-4 py-2 text-sm text-positive"><span>{loginNotice}</span><button type="button" onClick={() => setLoginNotice("")} aria-label="Cerrar aviso" className="admin-action"><X aria-hidden="true" size={17} /></button></div>}
       {!token ? <form onSubmit={login} className="admin-surface max-w-md space-y-4 p-6">
-        <h2 className="font-display text-3xl">Acceso de staff</h2>
+        <h2 className="font-display text-xl md:text-3xl">Acceso de staff</h2>
         <label className="block text-sm">Correo<input required type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className="admin-input mt-1" /></label>
         <label className="block text-sm">Contraseña<input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="admin-input mt-1" /></label>
         <button disabled={loggingIn} className="admin-primary">{loggingIn ? "Ingresando…" : "Ingresar"}</button>
@@ -394,16 +427,13 @@ export default function AdminDashboard() {
         <p role={sessionError ? "alert" : "status"} className={sessionError ? "text-negative" : undefined}>{sessionError || "Validando sesión…"}</p>
         {sessionError && <button onClick={() => { setSessionError(""); setSessionRetry(value => value + 1); }} className="admin-action mr-2">Reintentar</button>}
         {sessionError && <button onClick={() => void logout()} disabled={closingSession} className="admin-action"><LogOut aria-hidden="true" size={16} /> {closingSession ? "Cerrando sesión…" : "Cerrar sesión"}</button>}
-      </div> : <div className="grid items-start gap-5 lg:grid-cols-[13.5rem_minmax(0,1fr)] xl:gap-8">
-        <nav aria-label="Vistas del panel" className="admin-surface flex flex-wrap gap-1 p-2 lg:sticky lg:top-6 lg:flex-col">
-          <div className="hidden min-w-0 border-b border-border px-3 pb-3 pt-2 lg:block">
+      </div> : <div className="grid items-start gap-5 md:grid-cols-[10.5rem_minmax(0,1fr)] lg:grid-cols-[13.5rem_minmax(0,1fr)] xl:gap-8">
+        <nav aria-label="Vistas del panel" className="admin-surface sticky top-6 hidden flex-col gap-1 p-2 md:flex">
+          <div className="min-w-0 border-b border-border px-3 pb-3 pt-2">
             <p className="truncate text-sm font-bold" title={profile.sucursal ?? undefined}>{profile.sucursal ?? "Sin sucursal asignada"}</p>
             <p className="mt-0.5 text-xs text-muted">{staffRoles[profile.rol]}</p>
           </div>
-          {views.filter(([id]) => {
-            if (id === "users") return profile.rol === "admin";
-            return profile.rol !== "profesional" || (id !== "cash" && id !== "payments");
-          }).map(([id, label, Icon]) =>
+          {visibleViews.map(([id, label, Icon]) =>
             <button key={id} type="button" aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}
               className={`flex min-h-11 items-center gap-2 rounded border-l-2 px-3 py-2.5 text-left text-sm font-bold hover:bg-accent-gold/10 focus-visible:outline-accent ${view === id ? "border-accent-gold bg-accent-gold/15 text-accent" : "border-transparent text-foreground"}`}>
               <Icon aria-hidden="true" size={17} className="shrink-0" />{label}
@@ -412,6 +442,8 @@ export default function AdminDashboard() {
             <LogOut aria-hidden="true" size={17} /> {closingSession ? "Cerrando sesión…" : "Cerrar sesión"}
           </button>
         </nav>
+        <MobilePanelNav items={visibleViews.map(([id, label, icon]) => ({ id, label: id === "payments" ? "Finanzas" : label, icon }))}
+          active={view} onChange={setView} />
         {/* La vista activa entra con opacidad y desplazamiento sin demorar la navegación. */}
         <motion.div key={view} initial={enter} animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : 0.22 }} className="min-w-0">
         {view === "agenda" && <>
@@ -421,15 +453,15 @@ export default function AdminDashboard() {
             <motion.div key={label} initial={enter} animate={{ opacity: 1, y: 0 }}
               transition={{ duration: reducedMotion ? 0 : 0.22, delay: reducedMotion ? 0 : index * 0.05 }} className="admin-surface px-5 py-4">
               <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted"><Icon aria-hidden="true" size={17} className="text-accent" />{label}</p>
-              <p className="mt-3 font-display text-4xl leading-none text-accent" aria-label={`${label}: ${summaryReady ? value : "sin datos"}`}>{summaryReady ? value : "—"}</p>
+              <p className="mt-2 break-words font-display text-3xl leading-none text-accent md:mt-3 md:text-4xl" aria-label={`${label}: ${summaryReady ? value : "sin datos"}`}>{summaryReady ? value : "—"}</p>
             </motion.div>)}
         </section>
         <section aria-labelledby="agenda-title">
           <div className="flex flex-wrap items-end justify-between gap-2">
-            <h2 id="agenda-title" className="font-display text-4xl tracking-wide">Agenda</h2>
+            <h2 id="agenda-title" className="font-display text-xl tracking-wide md:text-3xl">Agenda</h2>
             {summaryReady && <p className="text-sm tabular-nums text-muted">{filteredAppointments.length} citas · {periodLabel}</p>}
           </div>
-          <div className="admin-surface my-4 grid gap-3 p-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1fr] sm:p-4">
+          <div className="admin-surface my-4 grid grid-cols-[minmax(0,1fr)] gap-3 p-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1fr] sm:p-4">
             <div className="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-4">
               <button type="button" aria-pressed={defaultPeriod} className="admin-action aria-pressed:border-accent"
                 onClick={() => { setDateFrom(""); setDateTo(""); }}>Hoy y próximas</button>
@@ -449,59 +481,53 @@ export default function AdminDashboard() {
               </select>
             </label>
           </div>
-          {loading ? <div role="status" className="admin-surface divide-y divide-border" aria-label="Cargando citas">
-            {[0, 1, 2, 3, 4].map(row => <div key={row} aria-hidden="true" className="grid grid-cols-3 items-center gap-5 p-4 motion-safe:animate-pulse sm:grid-cols-5">
-              {[0, 1, 2, 3, 4].map(column => <span key={column} className={`h-3 rounded bg-foreground/15 ${column > 2 ? "hidden sm:block" : ""}`} />)}
-            </div>)}
-          </div>
-            : filteredAppointments.length === 0 ? <p className="admin-surface p-6 text-muted">{error ? "La agenda no está disponible." : "No hay citas que coincidan con los filtros."}</p>
-            : <div className="admin-surface overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="hidden border-b border-border bg-accent-gold/10 text-xs uppercase tracking-wider text-accent md:table-header-group">
-                  <tr>{["Fecha y hora", "Cliente", "Servicio", "Profesional", "Estado", "Acción"].map(label =>
-                    <th key={label} scope="col" className="px-4 py-3">{label}</th>)}</tr>
-                </thead>
-                <tbody>{filteredAppointments.map(item => {
-                  const pending = awaitingConfirmation(item, agendaNow);
-                  const canManual = canManageConfirmation && (pending || (item.estado === "pendiente" && Date.parse(item.inicio_en) > agendaNow));
-                  const canCancel = canManageConfirmation && (canCancelFutureAppointment(item, agendaNow) ||
-                    (profile?.rol === "admin" && item.estado === "en_atencion"));
-                  const action = nextAction[item.estado];
-                  return <tr key={item.id}
-                  className="group block border-b border-border p-4 last:border-b-0 hover:bg-accent-gold/10 focus-within:bg-accent-gold/10 max-md:border-l-2 max-md:border-l-transparent max-md:hover:border-l-accent-terracotta max-md:focus-within:border-l-accent-terracotta md:table-row md:p-0">
-                  <td className="block whitespace-nowrap py-1 font-bold md:table-cell md:border-l-2 md:border-l-transparent md:px-4 md:py-3 md:group-hover:border-l-accent-terracotta md:group-focus-within:border-l-accent-terracotta">
-                    {new Date(item.inicio_en).toLocaleDateString("es-VE", { timeZone: item.zona_horaria })}
-                    <span className="block text-xs text-muted">{hour(item.inicio_en, item.zona_horaria)}–{hour(item.fin_en, item.zona_horaria)}</span>
-                  </td>
-                  <td className="block py-1 md:table-cell md:px-4 md:py-3">{item.cliente_nombre}<span className="block text-xs text-muted">{item.cliente_telefono}</span></td>
-                  <td className="block py-1 md:table-cell md:px-4 md:py-3"><span className="mr-2 text-muted md:hidden">Servicio:</span>{item.servicio_nombre}</td>
-                  <td className="block py-1 md:table-cell md:px-4 md:py-3"><span className="mr-2 text-muted md:hidden">Profesional:</span>{item.profesional_nombre}</td>
-                  <td className="block py-1 md:table-cell md:px-4 md:py-3">
-                    <AppointmentStatusBadge status={item.estado} label={statusLabels[item.estado] ?? item.estado} />
-                    {pending && <span className="mt-1 block whitespace-nowrap text-xs text-accent">Por confirmar</span>}
-                  </td>
-                  <td className="block pt-2 md:table-cell md:px-4 md:py-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                    {canManual &&
-                      <button type="button" disabled={updatingId !== null} title="Confirmar Manualmente"
-                        aria-label={`Confirmar Manualmente la cita de ${item.cliente_nombre}`}
-                        onClick={() => { setManualError(""); setManualAppointment(item); }} className="admin-action">
-                        <Shield aria-hidden="true" size={17} className="shrink-0" /> Confirmar manualmente
-                      </button>}
-                    {action ? <button type="button" disabled={updatingId !== null} onClick={() => updateStatus(item)} className="admin-action whitespace-nowrap">
-                      {updatingId === item.id ? "Guardando…" : action.label}</button>
-                      : item.estado === "en_atencion" || (item.estado === "completada" && item.cobrada === false) ? <button type="button" disabled={paying} onClick={() => { setPaymentAppointment(item); setTip("0"); setPaymentMethod("efectivo"); setPaymentError(""); }}
-                        className="admin-action whitespace-nowrap">{item.estado === "completada" ? "Cobrar" : "Completar y Cobrar"}</button>
-                      : item.estado === "completada" ? <Check aria-label="Cobro completado" size={18} className="text-positive" />
-                      : !canManual && !canCancel && <span className="text-muted">—</span>}
-                    {canCancel && <button type="button" disabled={updatingAgenda} className="admin-action admin-action-destructive"
-                      onClick={() => setCancelAppointment(item)}>Cancelar cita</button>}
+          {loading ? <PanelRowsSkeleton label="Cargando citas" />
+            : filteredAppointments.length === 0 ? <p className="admin-surface p-5 text-muted">{error ? "La agenda no está disponible." : "No hay citas que coincidan con los filtros."}</p>
+            : <>
+              <ul aria-label="Citas de la agenda" className="flex flex-col gap-4 md:hidden">
+                {filteredAppointments.map(item => <li key={item.id} className="admin-surface min-w-0 space-y-3 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <time dateTime={item.inicio_en} className="font-bold text-accent">{hour(item.inicio_en, item.zona_horaria)}–{hour(item.fin_en, item.zona_horaria)}</time>
+                      <p className="text-xs text-muted">{new Date(item.inicio_en).toLocaleDateString("es-VE", { timeZone: item.zona_horaria })}</p>
                     </div>
-                  </td>
-                </tr>;
-                })}</tbody>
-              </table>
-            </div>}
+                    <div>
+                      <AppointmentStatusBadge status={item.estado} label={statusLabels[item.estado] ?? item.estado} />
+                      {awaitingConfirmation(item, agendaNow) && <p className="mt-1 text-xs text-accent">Por confirmar</p>}
+                    </div>
+                  </div>
+                  <div className="[overflow-wrap:anywhere]">
+                    <p className="font-bold">{item.cliente_nombre}</p>
+                    <p className="text-sm">{item.servicio_nombre}</p>
+                    <p className="mt-1 text-xs text-muted">{item.profesional_nombre}{item.cliente_telefono && " · " + item.cliente_telefono}</p>
+                  </div>
+                  {agendaActions(item)}
+                </li>)}
+              </ul>
+              <div className="admin-surface hidden overflow-x-auto md:block">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-accent-gold/10 text-xs uppercase tracking-wider text-accent">
+                    <tr>{["Fecha y hora", "Cliente", "Servicio", "Profesional", "Estado", "Acción"].map(label =>
+                      <th key={label} scope="col" className="px-4 py-3">{label}</th>)}</tr>
+                  </thead>
+                  <tbody>{filteredAppointments.map(item => <tr key={item.id}
+                    className="group border-b border-border last:border-b-0 hover:bg-accent-gold/10 focus-within:bg-accent-gold/10">
+                    <td className="whitespace-nowrap border-l-2 border-l-transparent px-4 py-3 font-bold group-hover:border-l-accent-terracotta group-focus-within:border-l-accent-terracotta">
+                      {new Date(item.inicio_en).toLocaleDateString("es-VE", { timeZone: item.zona_horaria })}
+                      <span className="block text-xs text-muted">{hour(item.inicio_en, item.zona_horaria)}–{hour(item.fin_en, item.zona_horaria)}</span>
+                    </td>
+                    <td className="px-4 py-3">{item.cliente_nombre}<span className="block text-xs text-muted">{item.cliente_telefono}</span></td>
+                    <td className="px-4 py-3">{item.servicio_nombre}</td>
+                    <td className="px-4 py-3">{item.profesional_nombre}</td>
+                    <td className="px-4 py-3">
+                      <AppointmentStatusBadge status={item.estado} label={statusLabels[item.estado] ?? item.estado} />
+                      {awaitingConfirmation(item, agendaNow) && <span className="mt-1 block whitespace-nowrap text-xs text-accent">Por confirmar</span>}
+                    </td>
+                    <td className="px-4 py-3">{agendaActions(item)}</td>
+                  </tr>)}</tbody>
+                </table>
+              </div>
+            </>}
         </section>
         </>}
         {view === "payments" && <AdminPayments token={token} branch={profile.sucursal} printReceipt={printReceipt} />}
@@ -519,13 +545,14 @@ export default function AdminDashboard() {
         onClose={() => setCancelAppointment(null)} onConfirm={reason => cancelFromAgenda(cancelAppointment, reason)} />}
       {manualAppointment && <dialog ref={manualDialog} aria-labelledby="admin-confirm-title" aria-describedby="admin-confirm-help"
         onCancel={event => { event.preventDefault(); if (updatingId === null) setManualAppointment(null); }}
-        className="admin-surface admin-modal-dialog m-auto w-[calc(100%-2rem)] max-w-sm p-6 text-foreground backdrop:bg-photo-surface/80">
-        <h2 id="admin-confirm-title" className="flex items-center gap-2 font-display text-3xl text-accent">
-          <Shield aria-hidden="true" size={22} /> Confirmar manualmente
+        className="admin-surface admin-modal-dialog responsive-dialog text-foreground backdrop:bg-photo-surface/80 md:max-w-sm">
+        <SheetCloseButton onClose={() => setManualAppointment(null)} disabled={updatingId !== null} />
+        <h2 id="admin-confirm-title" className="flex items-center gap-2 pr-10 font-display text-xl text-accent md:pr-0 md:text-3xl">
+          <Shield aria-hidden="true" size={22} className="shrink-0" /> Confirmar manualmente
         </h2>
-        <p className="mt-2 text-sm text-muted">{manualAppointment.cliente_nombre} · {manualAppointment.servicio_nombre}</p>
-        <p id="admin-confirm-help" className="mt-4 text-sm leading-relaxed">¿Estás seguro de que deseas confirmar esta cita manualmente? El cliente ya no tendrá que confirmar por WhatsApp.</p>
-        <form onSubmit={confirmManually} className="mt-5 space-y-4">
+        <p className="mt-2 text-xs text-muted [overflow-wrap:anywhere] md:text-sm">{manualAppointment.cliente_nombre} · {manualAppointment.servicio_nombre}</p>
+        <p id="admin-confirm-help" className="mt-2 text-xs leading-relaxed md:mt-4 md:text-sm">¿Estás seguro de que deseas confirmar esta cita manualmente? El cliente ya no tendrá que confirmar por WhatsApp.</p>
+        <form onSubmit={confirmManually} className="mt-3 space-y-2.5 md:mt-5 md:space-y-4">
           {manualError && <p role="alert" className="text-sm text-negative">{manualError}</p>}
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" autoFocus disabled={updatingId !== null} onClick={() => setManualAppointment(null)} className="admin-action">Cancelar</button>
@@ -533,19 +560,20 @@ export default function AdminDashboard() {
           </div>
         </form>
       </dialog>}
-      {paymentAppointment && <div className="admin-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-photo-surface/80 p-4">
-        <div role="dialog" aria-modal="true" aria-labelledby="payment-title" className="admin-surface admin-modal-dialog max-h-[90vh] w-full max-w-md overflow-y-auto p-5 sm:p-7">
-          <h2 id="payment-title" className="font-display text-4xl text-accent">Cobrar cita</h2>
-          <p className="mt-2">{paymentAppointment.cliente_nombre} · {paymentAppointment.servicio_nombre}</p>
-          <div className="mt-5 border-y border-border py-4"><p className="text-xs uppercase tracking-wider text-muted">Total del servicio</p><p className="mt-1 font-display text-5xl leading-none text-accent">USD {paymentAppointment.precio_aplicado}</p></div>
-          <form onSubmit={pay} className="mt-5 space-y-4">
+      {paymentAppointment && <dialog ref={paymentDialog} aria-labelledby="payment-title"
+        onCancel={event => { event.preventDefault(); if (!paying) setPaymentAppointment(null); }}
+        className="admin-surface admin-modal-dialog responsive-dialog text-foreground backdrop:bg-photo-surface/80">
+          <SheetCloseButton onClose={() => setPaymentAppointment(null)} disabled={paying} />
+          <h2 id="payment-title" className="pr-10 font-display text-xl text-accent md:pr-0 md:text-3xl">Cobrar cita</h2>
+          <p className="mt-2 text-xs [overflow-wrap:anywhere] md:text-base">{paymentAppointment.cliente_nombre} · {paymentAppointment.servicio_nombre}</p>
+          <div className="mt-3 border-y border-border/50 py-2 md:mt-5 md:border-border md:py-4"><p className="text-xs uppercase tracking-wider text-muted">Total del servicio</p><p className="mt-1 break-words font-display text-2xl leading-none text-accent md:text-5xl">USD {paymentAppointment.precio_aplicado}</p></div>
+          <form onSubmit={pay} className="mt-3 space-y-2.5 md:mt-5 md:space-y-4">
             <label className="block text-sm font-bold">Propina<input required type="number" min="0" max="9999999999.99" step="0.01" inputMode="decimal" value={tip} onChange={(event) => setTip(event.target.value)} className="admin-input mt-1" /></label>
             <fieldset><legend className="mb-2 text-sm font-bold">Método de pago</legend><div className="grid grid-cols-3 gap-2">{([["efectivo", "Efectivo"], ["transferencia", "Pago Móvil"], ["tarjeta", "Tarjeta"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={paymentMethod === value} onClick={() => setPaymentMethod(value)} className={paymentMethod === value ? "admin-primary !px-1" : "admin-action !px-1"}>{label}</button>)}</div></fieldset>
             {paymentError && <p role="alert" className="text-negative">{paymentError}</p>}
             <div className="flex flex-wrap gap-3 pt-2"><button type="submit" disabled={paying} className="admin-primary">{paying ? "Procesando…" : "Confirmar Cobro"}</button><button type="button" disabled={paying} onClick={() => setPaymentAppointment(null)} className="admin-action">Cancelar</button></div>
           </form>
-        </div>
-      </div>}
+      </dialog>}
     </div>
     {documentToPrint}
   </main>;

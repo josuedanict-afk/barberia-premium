@@ -86,7 +86,7 @@ export default function AdminCaja({ token, canClose, branch, notify, printReceip
 
   return <section aria-labelledby="cash-title">
     <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <h2 id="cash-title" className="font-display text-4xl tracking-wide">Caja diaria</h2>
+      <h2 id="cash-title" className="font-display text-xl tracking-wide md:text-3xl">Caja diaria</h2>
       <label className="grid gap-1 text-sm font-bold">Fecha de caja
         <input className="admin-input" type="date" value={date} disabled={!zone || saving}
           onChange={event => { setCash(null); setError(""); setCounted(""); setObservation(""); setDate(event.target.value); }} />

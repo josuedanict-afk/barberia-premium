@@ -3,7 +3,7 @@ import Lenis from "lenis";
 import "lenis/dist/lenis.css";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { ArrowUpRight, Check, Eye, EyeOff, X } from "lucide-react";
+import { ArrowUpRight, Check, Eye, EyeOff, Menu, X } from "lucide-react";
 import CustomCursor from "../components/CustomCursor";
 import ScrollToTop from "../components/ScrollToTop";
 import Logo from "../components/Logo";
@@ -29,13 +29,13 @@ const photos = {
   ],
 };
 
-const heading = "font-display text-[clamp(2.625rem,7vw,6.5rem)] leading-[0.98] tracking-widest text-balance";
+const heading = "font-display text-[clamp(2rem,8vw,2.625rem)] leading-[0.98] tracking-widest text-balance md:text-[clamp(2.625rem,7vw,6.5rem)]";
 const sectionLinks = [
   { id: "experiencia", label: "Experiencia" }, { id: "servicios", label: "Servicios" },
   { id: "equipo", label: "Equipo" }, { id: "galeria", label: "Galería" },
 ];
 const eyebrow = "text-xs font-bold uppercase tracking-[0.3em] text-accent";
-const section = "mx-auto w-full max-w-7xl px-4 py-24 sm:px-6 lg:px-8 lg:py-32";
+const section = "mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 md:py-24 lg:px-8 lg:py-32";
 const primary = "rounded-[4px] bg-accent-gold px-7 py-3.5 text-sm font-bold uppercase tracking-[0.14em] text-on-gold hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent motion-safe:transition-opacity";
 const currency = new Intl.NumberFormat("es-VE", { style: "currency", currency: "USD" });
 const address = import.meta.env.VITE_BRANCH_ADDRESS?.trim() || "Barinas, Venezuela";
@@ -141,6 +141,8 @@ export default function Landing({ onBook, onBookToday }: Props) {
   const { theme, toggleTheme } = useTheme();
   const landing = useRef<HTMLElement>(null);
   const activeLenis = useRef<Lenis | null>(null);
+  const mobileMenuButton = useRef<HTMLButtonElement>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [navScrolled, setNavScrolled] = useState(() => window.scrollY >= 50);
   const [reviewsPaused, setReviewsPaused] = useState(false);
   const [activeSection, setActiveSection] = useState(() => window.location.hash.slice(1));
@@ -248,6 +250,7 @@ export default function Landing({ onBook, onBookToday }: Props) {
     console.log("Colores de acento cargados");
     gsap.registerPlugin(ScrollTrigger);
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const compactMotion = window.matchMedia("(max-width: 767px), (pointer: coarse)");
     let cleanup = () => {};
     const setup = () => {
       cleanup();
@@ -256,11 +259,14 @@ export default function Landing({ onBook, onBookToday }: Props) {
         console.info("Movimiento reducido activo: GSAP y Lenis desactivados");
         return;
       }
-      const lenis = new Lenis({ autoRaf: false, lerp: 0.12, smoothWheel: true, syncTouch: false, anchors: true });
+      const compact = compactMotion.matches;
+      const lenis = compact ? null : new Lenis({ autoRaf: false, lerp: 0.12, smoothWheel: true, syncTouch: false, anchors: true });
       activeLenis.current = lenis;
-      lenis.on("scroll", ScrollTrigger.update);
-      const tick = (time: number) => lenis.raf(time * 1000);
-      gsap.ticker.add(tick);
+      const tick = (time: number) => lenis?.raf(time * 1000);
+      if (lenis) {
+        lenis.on("scroll", ScrollTrigger.update);
+        gsap.ticker.add(tick);
+      }
       const root = landing.current;
       let imageFrame = 0;
       // Las imágenes diferidas también pueden llegar después del primer cálculo de la página.
@@ -268,20 +274,20 @@ export default function Landing({ onBook, onBookToday }: Props) {
         if (!(event.target instanceof HTMLImageElement) || imageFrame) return;
         imageFrame = requestAnimationFrame(() => {
           imageFrame = 0;
-          lenis.resize();
+          lenis?.resize();
           ScrollTrigger.refresh();
         });
       };
       root.addEventListener("load", onImageLoad, true);
       const context = gsap.context((ctx) => {
-        gsap.fromTo("[data-hero-word]", { yPercent: 110, opacity: 0 }, { yPercent: 0, opacity: 1, force3D: true, duration: 0.9, delay: 0.15, stagger: 0.12, ease: "power3.out" });
+        gsap.fromTo("[data-hero-word]", { yPercent: compact ? 28 : 110, opacity: 0 }, { yPercent: 0, opacity: 1, force3D: true, duration: compact ? 0.28 : 0.9, delay: compact ? 0 : 0.15, stagger: compact ? 0.06 : 0.12, ease: "power3.out" });
         gsap.utils.toArray<HTMLElement>("[data-experience-reveal]", landing.current).forEach(element => {
           gsap.from(element, {
             opacity: 0, y: 22, duration: 0.55, ease: "power2.out", force3D: true,
             clearProps: "transform,opacity", scrollTrigger: { trigger: element, start: "top 92%", once: true },
           });
         });
-        const strokes = landing.current?.querySelectorAll<SVGGeometryElement>("[data-draw-icon] path, [data-draw-icon] circle");
+        const strokes = compact ? null : root.querySelectorAll<SVGGeometryElement>("[data-draw-icon] path, [data-draw-icon] circle");
         strokes?.forEach((stroke) => {
           const length = stroke.getTotalLength();
           gsap.fromTo(stroke, { strokeDasharray: length, strokeDashoffset: length }, {
@@ -290,16 +296,16 @@ export default function Landing({ onBook, onBookToday }: Props) {
           });
         });
         const cards = gsap.utils.toArray<HTMLElement>(".gallery-card", landing.current);
-        gsap.set(cards, { opacity: 0, y: 50, force3D: true });
+        gsap.set(cards, { opacity: 0, y: compact ? 12 : 50, force3D: true });
         ScrollTrigger.batch(cards, {
           start: "top 95%", once: true, interval: 0.08,
           onEnter: batch => ctx.add(() => {
-            gsap.to(batch, { opacity: 1, y: 0, duration: 0.45, stagger: 0.08, ease: "power2.out", force3D: true, clearProps: "opacity,transform" });
+            gsap.to(batch, { opacity: 1, y: 0, duration: compact ? 0.25 : 0.45, stagger: compact ? 0.03 : 0.08, ease: "power2.out", force3D: true, clearProps: "opacity,transform" });
           }),
         });
       }, landing);
       const magneticListeners: Array<() => void> = [];
-      if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+      if (!compact && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
         landing.current.querySelectorAll<HTMLElement>("[data-magnetic]").forEach((button) => {
           const moveX = gsap.quickTo(button, "x", { duration: 0.25, ease: "power3.out", force3D: true });
           const moveY = gsap.quickTo(button, "y", { duration: 0.25, ease: "power3.out", force3D: true });
@@ -315,27 +321,33 @@ export default function Landing({ onBook, onBookToday }: Props) {
           magneticListeners.push(() => { document.removeEventListener("pointermove", move); gsap.killTweensOf(button); button.style.transform = ""; });
         });
       }
-      lenis.resize();
+      lenis?.resize();
       ScrollTrigger.refresh();
-      console.log("GSAP y Lenis inicializados");
       cleanup = () => {
         root.removeEventListener("load", onImageLoad, true);
         cancelAnimationFrame(imageFrame);
         magneticListeners.forEach(remove => remove());
         context.revert();
-        gsap.ticker.remove(tick);
-        lenis.off("scroll", ScrollTrigger.update);
+        if (lenis) {
+          gsap.ticker.remove(tick);
+          lenis.off("scroll", ScrollTrigger.update);
+          lenis.destroy();
+        }
         activeLenis.current = null;
-        lenis.destroy();
       };
     };
     setup();
     motion.addEventListener("change", setup);
-    return () => { motion.removeEventListener("change", setup); cleanup(); };
+    compactMotion.addEventListener("change", setup);
+    return () => {
+      motion.removeEventListener("change", setup);
+      compactMotion.removeEventListener("change", setup);
+      cleanup();
+    };
   }, []);
 
   useEffect(() => {
-    if (activeLenis.current && services.state !== "loading" && professionals.state !== "loading") ScrollTrigger.refresh();
+    if (ScrollTrigger.getAll().length && services.state !== "loading" && professionals.state !== "loading") ScrollTrigger.refresh();
   }, [services.state, professionals.state]);
 
   useEffect(() => {
@@ -345,6 +357,14 @@ export default function Landing({ onBook, onBookToday }: Props) {
     window.addEventListener("scroll", updateNav, { passive: true });
     return () => window.removeEventListener("scroll", updateNav);
   }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => { if (desktop.matches) setMobileMenuOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     const sections = Array.from(landing.current?.querySelectorAll<HTMLElement>("[data-nav-section]") ?? []);
@@ -361,27 +381,56 @@ export default function Landing({ onBook, onBookToday }: Props) {
     return () => observer.disconnect();
   }, []);
 
+  const accountLinks = <>
+    {staffPanel && <a href={staffPanel} aria-label={staffPanel === "/barber" ? "Panel del barbero" : "Panel de administración"} className="inline-flex min-h-11 items-center rounded px-2 text-xs font-bold text-accent hover:text-foreground focus-visible:outline-accent sm:px-3 lg:min-h-0 lg:py-2">Panel</a>}
+    {clientToken ? <a href="/client-portal" className="inline-flex min-h-11 items-center rounded px-2 text-xs font-bold text-accent hover:text-foreground focus-visible:outline-accent sm:px-3 lg:min-h-0 lg:py-2">Mi Cuenta</a>
+      : !staffPanel && <button type="button" onClick={() => { setMobileMenuOpen(false); setLoginError(""); setLoginOpen(true); }} className="min-h-11 rounded px-2 text-xs font-bold text-accent hover:text-foreground focus-visible:outline-accent sm:px-3 lg:min-h-0 lg:py-2">Iniciar Sesión</button>}
+  </>;
+  const reserveButton = <button type="button" onClick={onBook} className="min-h-11 shrink-0 rounded border border-accent-gold bg-accent-gold px-2 py-2 text-xs font-bold uppercase tracking-wider text-on-gold hover:opacity-85 motion-safe:transition-opacity motion-safe:duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-5 lg:min-h-0">Reservar</button>;
+
   return <main ref={landing} className="landing-motion min-h-screen overflow-x-clip bg-background font-sans text-foreground">
     <CustomCursor />
     <ScrollToTop lenis={activeLenis} />
-    <nav className="fixed inset-x-0 top-0 z-30 isolate bg-background" aria-label="Navegación principal">
+    <nav className="fixed inset-x-0 top-0 z-30 isolate bg-background" aria-label="Navegación principal"
+      onKeyDown={event => {
+        if (event.key !== "Escape" || !mobileMenuOpen) return;
+        setMobileMenuOpen(false);
+        mobileMenuButton.current?.focus();
+      }}>
       <div aria-hidden="true" className={`pointer-events-none absolute inset-0 -z-10 border-b border-border shadow-md shadow-photo-surface/15 motion-safe:transition-opacity motion-safe:duration-300 ${navScrolled ? "opacity-100" : "opacity-0"}`} />
-      <div className="mx-auto grid w-full max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 pt-2 sm:gap-x-3 sm:px-6 lg:grid-cols-[1fr_auto_1fr] lg:gap-x-6 lg:px-8 lg:py-2">
-        <a href="#inicio" className="w-fit min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"><Logo /></a>
-        <div className="col-span-2 row-start-2 flex items-center justify-between gap-2 text-[0.65rem] font-bold uppercase tracking-wider text-muted sm:justify-center sm:gap-8 sm:text-xs lg:col-span-1 lg:col-start-2 lg:row-start-1">
+      <div className="mx-auto grid w-full max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-2 sm:gap-x-3 sm:px-6 lg:grid-cols-[1fr_auto_1fr] lg:gap-x-6 lg:px-8">
+        <a href="#inicio" onClick={() => setMobileMenuOpen(false)} className="w-fit min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"><Logo /></a>
+        <div className="col-start-2 row-start-1 flex items-center gap-1 lg:hidden">
+          {reserveButton}
+          <button ref={mobileMenuButton} type="button" aria-expanded={mobileMenuOpen} aria-controls="landing-menu"
+            aria-label={mobileMenuOpen ? "Cerrar menú" : "Abrir menú"} onClick={() => setMobileMenuOpen(open => !open)}
+            className="grid size-11 shrink-0 place-items-center rounded text-accent hover:bg-card focus-visible:outline-accent">
+            {mobileMenuOpen ? <X aria-hidden="true" size={21} /> : <Menu aria-hidden="true" size={21} />}
+          </button>
+        </div>
+        <div id="landing-menu" data-lenis-prevent={mobileMenuOpen || undefined}
+          className={`${mobileMenuOpen ? "flex" : "hidden"} absolute inset-x-0 top-full max-h-[calc(100dvh-3.75rem)] flex-col overflow-y-auto border-b border-border bg-background px-3 pb-3 text-xs font-bold uppercase tracking-wider text-muted shadow-lg sm:px-6 lg:static lg:col-start-2 lg:row-start-1 lg:flex lg:max-h-none lg:flex-row lg:items-center lg:justify-center lg:gap-8 lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none`}>
           {sectionLinks.map(({ id, label }) => (
             <a key={id} href={`#${id}`} aria-current={activeSection === id ? "location" : undefined}
-              onClick={() => setActiveSection(id)}
-              className="group relative py-3 hover:text-accent focus-visible:text-accent aria-[current=location]:text-accent motion-safe:transition-colors motion-safe:duration-300">
+              onClick={() => {
+                setActiveSection(id);
+                if (!mobileMenuOpen) return;
+                setMobileMenuOpen(false);
+                document.getElementById(id)?.focus({ preventScroll: true });
+              }}
+              className="group relative flex min-h-11 items-center px-2 py-3 hover:text-accent focus-visible:text-accent aria-[current=location]:text-accent motion-safe:transition-colors motion-safe:duration-300 lg:min-h-0 lg:px-0">
               {label}
-              <span aria-hidden="true" className="absolute inset-x-0 bottom-1 h-0.5 origin-center scale-x-0 bg-accent-gold group-hover:scale-x-100 group-focus-visible:scale-x-100 group-aria-[current=location]:scale-x-100 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out" />
+              <span aria-hidden="true" className="absolute inset-x-0 bottom-1 hidden h-0.5 origin-center scale-x-0 bg-accent-gold group-hover:scale-x-100 group-focus-visible:scale-x-100 group-aria-[current=location]:scale-x-100 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out lg:block" />
             </a>
           ))}
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 normal-case tracking-normal lg:hidden">
+            <div className="flex flex-wrap items-center gap-1">{accountLinks}</div>
+            <ThemeToggle theme={theme} onToggle={toggleTheme} />
+          </div>
         </div>
-        <div className="col-start-2 row-start-1 flex items-center justify-self-end gap-1 sm:gap-3 lg:col-start-3">
-          {staffPanel && <a href={staffPanel} aria-label={staffPanel === "/barber" ? "Panel del barbero" : "Panel de administración"} className="rounded px-1.5 py-2 text-center text-xs font-bold text-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:px-3">Panel</a>}
-          {clientToken ? <a href="/client-portal" className="rounded px-1.5 py-2 text-center text-xs font-bold text-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:px-3">Mi Cuenta</a> : !staffPanel && <button type="button" onClick={() => { setLoginError(""); setLoginOpen(true); }} className="rounded px-1.5 py-2 text-center text-xs font-bold text-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:px-3">Iniciar Sesión</button>}
-          <button type="button" onClick={onBook} className="shrink-0 rounded border border-accent-gold bg-accent-gold px-2 py-2 text-xs font-bold uppercase tracking-wider text-on-gold hover:opacity-85 motion-safe:transition-opacity motion-safe:duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-5">Reservar</button>
+        <div className="col-start-3 row-start-1 hidden items-center justify-self-end gap-3 lg:flex">
+          {accountLinks}
+          {reserveButton}
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </div>
@@ -414,51 +463,51 @@ export default function Landing({ onBook, onBookToday }: Props) {
       </section>
     </div>}
 
-    <section id="inicio" className="grid w-full items-center gap-y-10 px-4 pb-24 pt-32 sm:px-6 lg:min-h-[clamp(38rem,55vw,52rem)] lg:grid-cols-12 lg:p-0" aria-labelledby="hero-title">
+    <section id="inicio" className="grid w-full items-center gap-y-5 px-4 pb-10 pt-20 sm:px-6 md:gap-y-8 md:pb-16 md:pt-24 lg:min-h-[clamp(38rem,55vw,52rem)] lg:grid-cols-12 lg:gap-y-10 lg:p-0" aria-labelledby="hero-title">
       <div className="min-w-0 px-2 text-center sm:px-12 lg:col-span-7 lg:py-24 lg:pl-24 lg:pr-10 lg:text-left xl:pl-32">
         <p className={eyebrow}>Barbería en Barinas</p>
-        <h1 id="hero-title" className="mt-5 font-display text-[clamp(3.5rem,8vw,7.5rem)] leading-[0.9] text-foreground">
+        <h1 id="hero-title" className="mt-3 font-display text-[clamp(2.5rem,9.5vw,3.5rem)] leading-[0.9] text-foreground md:mt-5 md:text-[clamp(3.5rem,8vw,7.5rem)]">
           <span data-hero-word className="block">EL ARTE DE</span>{" "}
           <em data-hero-word className="mt-3 block font-editorial text-[0.72em] leading-[1.12] text-[color:var(--hero-gold)] sm:mt-4">verte bien.</em>
         </h1>
-        <p className="mx-auto mt-8 max-w-md text-base leading-relaxed text-muted sm:text-xl lg:mx-0">Cortes precisos, atención memorable y un espacio hecho para disfrutar cada visita.</p>
-        <div className="mt-9 flex flex-wrap items-center justify-center gap-5 lg:justify-start"><button data-magnetic type="button" onClick={onBook} className={primary}>Reservar Cita</button><a href="#experiencia" className="border-b border-accent-gold pb-1 text-sm font-bold uppercase tracking-wider text-foreground hover:text-accent">Descubre la experiencia</a></div>
-        <button type="button" onClick={onBookToday} className="mt-5 min-h-11 text-sm text-muted underline decoration-accent-gold/60 underline-offset-4 hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent">
+        <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-muted sm:text-xl md:mt-8 lg:mx-0">Cortes precisos, atención memorable y un espacio hecho para disfrutar cada visita.</p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-3 md:mt-9 md:gap-y-5 lg:justify-start"><button data-magnetic type="button" onClick={onBook} className={primary}>Reservar Cita</button><a href="#experiencia" className="border-b border-accent-gold pb-1 text-sm font-bold uppercase tracking-wider text-foreground hover:text-accent">Descubre la experiencia</a></div>
+        <button type="button" onClick={onBookToday} className="mt-2 min-h-11 text-sm text-muted underline decoration-accent-gold/60 underline-offset-4 hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent md:mt-5">
           Ver disponibilidad para hoy
         </button>
       </div>
-      <div className="relative mx-auto aspect-[4/3] w-full max-w-xl overflow-hidden lg:col-span-5 lg:mx-0 lg:aspect-auto lg:h-full lg:max-w-none">
+      <div className="relative mx-auto h-[min(38svh,16rem)] w-full max-w-xl overflow-hidden md:h-[min(40svh,22rem)] lg:col-span-5 lg:mx-0 lg:h-full lg:max-w-none">
         <img src={heroPhoto} alt="Barbero perfilando la barba de un cliente con tijeras" width={900} height={600} className="hero-photo absolute inset-0 h-full w-full object-cover object-center" fetchPriority="high" decoding="async" />
       </div>
     </section>
 
     <EditorialDivider />
-    <section id="experiencia" data-nav-section className={section} aria-labelledby="experience-title">
+    <section id="experiencia" data-nav-section tabIndex={-1} className={section} aria-labelledby="experience-title">
       <div className="grid items-center gap-7 md:grid-cols-2 lg:gap-16">
         <div data-experience-reveal className="max-w-xl">
           <h2 id="experience-title" className={heading}>LA EXPERIENCIA</h2>
           <span aria-hidden="true" className="mt-3 block h-0.5 w-12 bg-accent-terracotta" />
-          <p className="mt-5 max-w-md font-sans text-lg leading-relaxed text-muted">Primero, escuchar. Después, el sonido de la tijera y una toalla tibia. Aquí cada visita tiene su propio ritmo.</p>
+          <p className="mt-3 max-w-md font-sans leading-relaxed text-muted md:mt-5 md:text-lg">Primero, escuchar. Después, el sonido de la tijera y una toalla tibia. Aquí cada visita tiene su propio ritmo.</p>
         </div>
         <BeforeAfter />
       </div>
-      <div className="mt-12 grid gap-4 md:grid-cols-3">{pillars.map((pillar) => <article key={pillar.number} className="experience-card border-t-2 border-accent-gold bg-card p-7 sm:p-9"><div className="flex items-start justify-between text-accent"><span data-draw-icon>{pillar.icon}</span><span className="font-display text-3xl">{pillar.number}</span></div><h3 className="mt-9 font-display text-4xl leading-none">{pillar.title}</h3><p className="mt-4 leading-relaxed text-muted">{pillar.description}</p></article>)}</div>
+      <div className="mt-7 grid gap-4 md:mt-12 md:grid-cols-3">{pillars.map((pillar) => <article key={pillar.number} className="experience-card border-t-2 border-accent-gold bg-card p-4 sm:p-6 md:p-9"><div className="flex items-start justify-between text-accent"><span data-draw-icon className="max-md:[&_svg]:size-8">{pillar.icon}</span><span className="font-display text-2xl md:text-3xl">{pillar.number}</span></div><h3 className="mt-3 font-display text-3xl leading-none md:mt-9 md:text-4xl">{pillar.title}</h3><p className="mt-2 leading-relaxed text-muted md:mt-4">{pillar.description}</p></article>)}</div>
     </section>
 
     <EditorialDivider />
-    <section id="servicios" data-nav-section className={section} aria-labelledby="services-title">
+    <section id="servicios" data-nav-section tabIndex={-1} className={section} aria-labelledby="services-title">
       <h2 id="services-title" className={heading}>Nuestros <em className="font-editorial text-[0.74em] tracking-normal text-accent">servicios</em></h2>
       <p className="mt-5 max-w-xl font-sans leading-relaxed text-muted">Del filo de la navaja al último toque de peine, elige el cuidado que quieres darle a tu estilo.</p>
       {services.state === "loading" ? <p role="status" className="mt-10 text-muted">Cargando servicios…</p> : services.state === "error" ? <p role="alert" className="mt-10 text-muted">No pudimos cargar los servicios en este momento.</p> : services.items.length === 0 ? <p className="mt-10 text-muted">Aún no hay servicios disponibles.</p> : (
-        <div className="mt-11 grid auto-rows-fr gap-4 sm:grid-cols-2 md:grid-cols-3 md:gap-6">{services.items.map(service => (
-          <article key={service.id} className="service-card relative flex h-full min-h-60 min-w-0 flex-col border border-border border-t-2 border-t-accent-gold bg-card p-6">
+        <div className="-mx-1 mt-5 grid auto-cols-[calc((100%-0.75rem)/1.5)] auto-rows-fr grid-flow-col gap-3 overflow-x-auto overscroll-x-contain p-1 max-md:snap-x max-md:snap-mandatory max-md:scroll-px-1 md:mx-0 md:mt-11 md:grid-flow-row md:grid-cols-3 md:gap-6 md:overflow-visible md:p-0">{services.items.map(service => (
+          <article key={service.id} className="service-card relative flex h-full min-w-0 flex-col border border-border border-t-2 border-t-accent-gold bg-card p-3 max-md:snap-start md:min-h-60 md:p-6">
             <p className="text-xs font-bold uppercase tracking-widest text-accent">{service.duracion_min} minutos</p>
-            <h3 className="mt-3 break-words font-display text-4xl leading-none">{service.nombre}</h3>
-            {service.descripcion && <p className="mt-3 break-words pb-4 text-sm leading-relaxed text-muted">{service.descripcion}</p>}
+            <h3 className="mt-2 font-display text-2xl leading-none [overflow-wrap:anywhere] md:mt-3 md:text-4xl">{service.nombre}</h3>
+            {service.descripcion && <p className="mt-2 pb-3 text-sm leading-relaxed text-muted [overflow-wrap:anywhere] md:mt-3 md:pb-4">{service.descripcion}</p>}
             <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-3">
               <strong className="break-words text-xl tabular-nums text-accent">{currency.format(Number(service.precio_base))}</strong>
               <button type="button" onClick={onBook} aria-label={`Reservar ${service.nombre}`}
-                className="min-h-9 text-sm font-bold uppercase tracking-wider text-foreground after:absolute after:inset-0">Reservar →</button>
+                className="min-h-11 text-sm font-bold uppercase tracking-wider text-foreground after:absolute after:inset-0 md:min-h-9">Reservar →</button>
             </div>
           </article>
         ))}</div>
@@ -466,43 +515,47 @@ export default function Landing({ onBook, onBookToday }: Props) {
     </section>
 
     <EditorialDivider />
-    <section id="equipo" data-nav-section className={section} aria-labelledby="team-title">
+    <section id="equipo" data-nav-section tabIndex={-1} className={section} aria-labelledby="team-title">
       <h2 id="team-title" className={heading}>CONOCE A NUESTRO EQUIPO</h2>
       <p className="mt-5 max-w-xl font-sans leading-relaxed text-muted">Cada mano tiene su firma. Conoce a quienes dan forma al corte, al degradado y al perfil de tu barba. Retratos de referencia.</p>
       {professionals.state === "loading" ? <p role="status" className="mt-10 text-muted">Cargando equipo…</p> : professionals.state === "error" ? <p role="alert" className="mt-10 text-muted">No pudimos cargar el equipo en este momento.</p> : professionals.items.length === 0 ? <p className="mt-10 text-muted">Pronto conocerás a nuestro equipo.</p> : (
-        <div className="mt-11 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">{professionals.items.map((person, index) => (
-          <article key={person.id} tabIndex={0} className="team-card min-w-0 overflow-hidden rounded border border-accent-gold/25 bg-card focus-visible:outline-accent">
-            <div className="relative aspect-[4/5] overflow-hidden">
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 md:mt-11 md:gap-5 lg:grid-cols-4">{professionals.items.map((person, index) => (
+          <article key={person.id} tabIndex={0} className="team-card grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] grid-rows-[auto_1fr] overflow-hidden rounded border border-accent-gold/25 bg-card focus-visible:outline-accent md:block">
+            <div className="contents md:relative md:block md:aspect-[4/5] md:overflow-hidden">
               <img src={person.foto_url || photos.team[index % photos.team.length]} alt={`Retrato referencial de ${person.nombre}`} loading="lazy"
-                className="team-image h-full w-full object-cover grayscale sepia-[.2]" />
-              <div className="photo-shade pointer-events-none absolute inset-0 bg-gradient-to-t from-photo-surface via-photo-surface/80 to-transparent" />
-              <div className="absolute inset-x-4 bottom-4 space-y-3">
-              {person.bio && <p className="team-bio bg-card p-2 text-sm leading-relaxed text-foreground">{person.bio}</p>}
-              <ul aria-label="Especialidades" className="flex flex-wrap gap-2">
+                className="team-image col-start-1 row-span-2 row-start-1 h-28 w-full object-cover grayscale sepia-[.2] sm:h-32 md:h-full" />
+              <div className="photo-shade pointer-events-none absolute inset-0 hidden bg-gradient-to-t from-photo-surface via-photo-surface/80 to-transparent md:block" />
+              <div className="col-start-2 row-start-2 min-w-0 space-y-2 px-3 pb-3 md:absolute md:inset-x-4 md:bottom-4 md:space-y-3 md:p-0">
+              {person.bio && <p className="team-bio hidden bg-card p-2 text-sm leading-relaxed text-foreground md:block">{person.bio}</p>}
+              <ul aria-label="Especialidades" className="flex flex-wrap gap-1 md:gap-2">
                 {person.especialidades?.split(",").map(tag => tag.trim()).filter(Boolean).map((tag, i) => (
-                  <li key={tag} className="specialty-chip rounded border border-accent-gold/75 bg-card px-2 py-1 text-xs font-bold text-accent"
+                  <li key={tag} className="specialty-chip max-w-full rounded border border-accent-gold/75 bg-card px-1.5 py-0.5 text-xs font-bold text-accent [overflow-wrap:anywhere] md:px-2 md:py-1"
                     style={{ transitionDelay: `${i * 55}ms` }}>{tag}</li>
                 ))}
               </ul>
+              {person.bio && <details className="text-xs text-muted md:hidden">
+                <summary className="cursor-pointer py-1 font-bold text-accent">Biografía</summary>
+                <p className="mt-1 leading-relaxed [overflow-wrap:anywhere]">{person.bio}</p>
+              </details>}
               </div>
             </div>
-            <h3 className="border-t border-accent-gold/40 px-5 py-5 font-display text-3xl tracking-wider text-foreground">{person.nombre}</h3>
+            <h3 className="col-start-2 row-start-1 min-w-0 px-3 pb-1 pt-3 font-display text-xl tracking-wider text-foreground [overflow-wrap:anywhere] md:border-t md:border-accent-gold/40 md:px-5 md:py-5 md:text-3xl">{person.nombre}</h3>
           </article>
         ))}</div>
       )}
     </section>
 
     <EditorialDivider />
-    <section id="galeria" data-nav-section aria-labelledby="gallery-title">
+    <section id="galeria" data-nav-section tabIndex={-1} aria-labelledby="gallery-title">
       <div className={section}>
         <h2 id="gallery-title" className={heading + " text-accent"}>NUESTRO TRABAJO</h2>
         <p className="mt-4 max-w-xl text-muted">Cortes, texturas y acabados que inspiran nuestro oficio. Fotografías de referencia.</p>
-        <div className="mt-10 grid grid-flow-row-dense grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-5 grid grid-flow-row-dense grid-cols-2 gap-2 md:mt-10 md:gap-3 lg:grid-cols-3">
           {photos.gallery.map(item => (
-            <figure key={item.src} tabIndex={0} className="gallery-card relative aspect-[4/5] min-w-0 overflow-hidden rounded bg-card focus-visible:outline-accent">
+            <figure key={item.src} tabIndex={0} className="gallery-card relative aspect-square min-w-0 overflow-hidden rounded bg-card focus-visible:outline-accent md:aspect-[4/5]">
               <img src={item.src} alt={item.alt} loading="lazy" decoding="async" className="gallery-image h-full w-full object-cover grayscale sepia-[.2]" />
               <div className="photo-shade pointer-events-none absolute inset-0 bg-gradient-to-t from-photo-surface via-photo-surface/55 to-transparent" />
-              <figcaption className="gallery-caption absolute inset-x-5 bottom-5 border-l-2 border-accent-gold bg-card px-3 py-2 font-editorial text-2xl italic leading-tight tracking-wide text-foreground sm:text-3xl">{item.title}</figcaption>
+              <figcaption className="gallery-caption absolute inset-x-2 bottom-2 border-l-2 border-accent-gold bg-card px-2 py-1 font-editorial text-sm italic leading-tight tracking-wide text-foreground [overflow-wrap:anywhere] sm:text-xl md:inset-x-5 md:bottom-5 md:px-3 md:py-2 md:text-3xl">{item.title}</figcaption>
             </figure>
           ))}
         </div>

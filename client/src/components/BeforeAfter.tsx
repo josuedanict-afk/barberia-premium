@@ -9,7 +9,7 @@ export default function BeforeAfter() {
 
   return (
     <figure data-experience-reveal className="min-w-0">
-      <div className="relative isolate aspect-square overflow-hidden border border-accent-gold/45 bg-card focus-within:outline focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-accent">
+      <div className="relative isolate aspect-[4/3] overflow-hidden border border-accent-gold/45 bg-card focus-within:outline focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-accent md:aspect-square">
         {/* El rango nativo admite teclado y gestos táctiles. La capa superior se recorta sin mover el retrato. */}
         <img src={before} alt="Antes: cabello ondulado crecido y barba sin perfilar" loading="lazy" decoding="async"
           className="absolute inset-0 h-full w-full object-cover" />

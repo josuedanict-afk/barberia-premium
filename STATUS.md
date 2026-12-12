@@ -412,3 +412,24 @@
 - `npm run build` pasó en `client/`. Se comprobó el centrado del SVG en el HTML renderizado y la ausencia del pulso en el CSS de producción. El contraste calculado del icono fue de 8.18:1.
 
 - Ajuste posterior: se restauró el diseño circular dorado original, con borde oscuro, sombra, efecto magnético y pulso dorado. `npm run build` volvió a pasar en `client/`.
+
+## Ticket 62 · Experiencia móvil
+
+- La portada móvil usa un Hero más corto con la foto limitada al 38 % de la altura visible y a 256 px. Las secciones tienen menos espacio vertical, la galería muestra dos fotos cuadradas por fila y las tarjetas del equipo usan retratos compactos y biografías desplegables. La composición de escritorio conserva el Hero de 7/5 y las cuadrículas de tres columnas para Servicios y Galería.
+- El menú móvil se abre desde el botón hamburguesa, deja «Reservar» visible y se cierra al navegar o pulsar Escape. Servicios permite deslizar dentro de su propio carril y muestra alrededor de una tarjeta y media. En pantallas pequeñas o táctiles se usa el desplazamiento nativo con entradas más breves.
+- El selector de horas mantiene los grupos Mañana y Tarde, muestra dos horarios por fila en pantallas estrechas y tres a partir de 360 px dentro del rango móvil comprobado. Cada botón mide al menos 44 × 48 px.
+- `npm run build` pasó en `client/`. Brave verificó la portada entre 320 y 1280 px y la reserva con datos simulados, con animaciones activas y con movimiento reducido. Se comprobó la ausencia de desbordamiento horizontal, la navegación por teclado del menú y el avance al resumen al seleccionar una hora.
+
+## Ticket 63 · Reserva y paneles adaptados a móvil
+
+- La reserva móvil usa una barra inferior con «Siguiente» y «Reservar cita», espacio para el área segura y un botón Volver de 44 px. El calendario cabe a 320 px y los campos de contacto tienen 48 px de alto con texto de 16 px. En escritorio, seleccionar una opción sigue avanzando al siguiente paso.
+- Administración y Barbero usan navegación inferior en móvil y menú lateral desde 768 px. Las agendas, Finanzas y Usuarios muestran tarjetas con sus acciones en móvil. El portal del cliente usa pestañas desplazables con navegación por teclado.
+- Los diálogos de cobro, confirmación, cancelación y verificación se abren desde abajo en móvil y se centran en escritorio. Las animaciones respetan la preferencia de movimiento reducido. Las listas de agenda, cobros y usuarios muestran esqueletos con el formato de tarjeta en móvil.
+- `npm run build` pasó en `client/`. Brave verificó a 320 px las vistas de los tres paneles y los cinco pasos de reserva, incluido el OTP y el comprobante, con datos simulados. También se comprobó el avance directo de la reserva y el diálogo de cobro centrado en escritorio.
+
+## Ticket 64 · Escala y densidad móvil
+
+- La reserva reduce los márgenes del encabezado y del progreso. Servicios usa filas compactas, Barberos usa retratos circulares de 64 px y Horas muestra tres columnas con botones de 44 px a 320 px. Se conserva la selección y el avance directo de escritorio.
+- En el portal del cliente, las pestañas son más discretas. Las citas presentan servicio y fecha en la misma línea cuando hay espacio y el Pasaporte de Estilo muestra sus campos en dos columnas. En el panel del barbero, «Mi Día» reúne los indicadores para dejar la próxima cita a la vista. La agenda compacta el selector de fecha y la barra inferior mide 57 px más el área segura.
+- Las tarjetas móviles usan radios más amplios, bordes suaves y sombras discretas. Las hojas inferiores usan menos relleno y añaden un cierre de 44 px cuando no tenían uno en el encabezado.
+- `npm run build` pasó en `client/`. Brave comparó ambas compilaciones a 320 px con los mismos datos simulados, con movimiento reducido y con animaciones activas. En esa prueba, una tarjeta de servicio pasó de 160 a 74 px y el pasaporte de 413 a 187 px. Se verificaron las vistas y diálogos sin desbordamiento horizontal y la disposición de la reserva en escritorio.

@@ -131,7 +131,7 @@ export default function AdminBlocks({ token, canEdit, notify }: { token: string;
   }
 
   return <section aria-labelledby="blocks-title">
-    <h2 id="blocks-title" className="mb-6 font-display text-4xl tracking-wide">Bloqueos de agenda</h2>
+    <h2 id="blocks-title" className="mb-6 font-display text-xl tracking-wide md:text-3xl">Bloqueos de agenda</h2>
     {error && <div role="alert" className="admin-surface mb-4 flex flex-wrap items-center justify-between gap-3 p-4 text-negative">
       <p>{error}</p><button type="button" className="admin-action" onClick={() => { setError(""); setRetry(value => value + 1); }}>Reintentar</button>
     </div>}

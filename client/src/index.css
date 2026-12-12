@@ -34,7 +34,26 @@
 }
 
 body { margin: 0; min-width: 320px; }
-body:has(.landing-motion, .booking-time, .management-shell) { min-width: 0; }
+body:has(.landing-motion, .booking-shell, .management-shell, .barber-shell, .client-shell) { min-width: 0; }
+body:has(.landing-motion, .booking-shell) { overflow-x: clip; }
+#root {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+.landing-motion > nav { top: env(safe-area-inset-top, 0px); }
+
+@layer components {
+  .mobile-bottom-bar {
+    @apply fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card shadow-[0_-8px_24px_rgb(0_0_0_/_0.14)] md:hidden;
+    padding-bottom: calc(.5rem + env(safe-area-inset-bottom, 0px));
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  .mobile-bottom-space {
+    @apply pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-6;
+  }
+}
 
 body:has(.landing-motion)::before {
   content: "";
@@ -132,6 +151,9 @@ body:has(.landing-motion)::before {
   }
   .admin-action-destructive { @apply border-accent-oxblood text-negative focus-visible:outline-negative; }
   .admin-action-destructive:not(:disabled):hover { @apply bg-accent-oxblood/10; }
+  .responsive-dialog {
+    @apply fixed inset-x-0 bottom-0 top-auto m-0 max-h-[90dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-none rounded-t-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] md:inset-0 md:m-auto md:w-[calc(100%-2rem)] md:max-w-md md:rounded-lg md:p-6;
+  }
 }
 
 .admin-receipt { display: none; }
@@ -193,6 +215,40 @@ body:has(.landing-motion)::before {
   }
 }
 
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  .admin-modal-dialog.responsive-dialog { animation: dialog-sheet-enter 220ms ease-out both; }
+  @keyframes dialog-sheet-enter {
+    from { opacity: 0; transform: translateY(1.5rem); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+@media (max-width: 767px) {
+  :root:has(.mobile-bottom-space) {
+    scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  .mobile-panel-nav {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .mobile-bottom-space:is(.management-shell, .barber-shell) {
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  :where(.management-shell, .barber-shell, .client-shell) .admin-surface:not(.responsive-dialog) {
+    @apply rounded-xl border-border/50 shadow-[0_4px_16px_rgb(0_0_0_/_0.08)];
+  }
+  :where(.management-shell, .barber-shell, .client-shell) :is(.admin-action, .admin-primary) {
+    @apply rounded-xl;
+  }
+  :where(.management-shell, .barber-shell, .client-shell) .admin-action:not(.admin-action-destructive) {
+    @apply border-border/50;
+  }
+  .responsive-dialog {
+    padding: .875rem max(1rem, env(safe-area-inset-right, 0px)) calc(1rem + env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
+  }
+  .responsive-dialog :is(.admin-action, .admin-primary) { min-height: 2.75rem; }
+  .sheet-close { right: max(.5rem, env(safe-area-inset-right, 0px)); }
+}
+
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   .landing-motion, .landing-motion a, .landing-motion button { cursor: none; }
   .experience-card { transition: transform 450ms cubic-bezier(.34, 1.56, .64, 1); }
@@ -204,7 +260,7 @@ body:has(.landing-motion)::before {
   outline-offset: 3px;
 }
 
-.landing-motion [data-nav-section] { scroll-margin-top: 5.5rem; }
+.landing-motion [data-nav-section] { scroll-margin-top: 4rem; }
 @media (min-width: 1024px) {
   .landing-motion [data-nav-section] { scroll-margin-top: 3.5rem; }
 }

@@ -36,7 +36,7 @@ export default function AdminProfile({ token, profile, onSaved, onAvatarChange, 
     <div className="flex flex-wrap items-center gap-5 border-b border-border bg-accent-gold/10 p-5 sm:p-8">
       <ProfileAvatar name={profile.nombre} url={profile.avatar_url} token={token} onChange={onAvatarChange} onUnauthorized={onUnauthorized} />
       <div className="min-w-0">
-        <h2 id="profile-title" className="font-display text-4xl tracking-wide">Perfil</h2>
+        <h2 id="profile-title" className="font-display text-xl tracking-wide md:text-3xl">Perfil</h2>
         <p className="mt-1 break-words text-sm text-muted">{staffRoles[profile.rol]} · {profile.sucursal ?? "Sin sucursal asignada"}</p>
       </div>
     </div>

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "framer-motion";
 import { ArrowUpRight, Calendar, LogOut, Scissors, User, Wallet } from "lucide-react";
 import AppointmentStatusBadge from "../components/AppointmentStatusBadge";
+import MobilePanelNav from "../components/MobilePanelNav";
+import PanelRowsSkeleton from "../components/PanelRowsSkeleton";
 import BarberPassport from "../components/BarberPassport";
 import CancelAppointmentDialog, { canCancelFutureAppointment } from "../components/CancelAppointmentDialog";
 import ProfileAvatar from "../components/ProfileAvatar";
@@ -26,8 +28,8 @@ const card: Variants = {
   hidden: { opacity: 0, y: 12 },
   shown: { opacity: 1, y: 0, transition: { duration: 0.24 } },
 };
-const surface = "min-w-0 rounded-md border border-border bg-card p-5 sm:p-7";
-const label = "text-xs font-bold uppercase tracking-widest text-accent";
+const surface = "min-w-0 rounded-xl border border-border/50 bg-card p-3 shadow-sm md:rounded-md md:border-border md:p-7 md:shadow-none";
+const label = "text-[10px] font-bold uppercase tracking-wider text-accent md:text-xs md:tracking-widest";
 const money = (value: string) => barberMoney.format(Number(value));
 
 export default function BarberDashboard() {
@@ -219,16 +221,29 @@ export default function BarberDashboard() {
   const totalWeek = Number(stats?.comisiones_semana ?? 0);
   const todayShare = totalWeek > 0 ? Math.min(100, Number(stats?.comisiones_hoy) / totalWeek * 100) : 0;
 
-  return <main className="barber-shell admin-shell min-h-screen bg-background px-4 py-6 font-sans text-foreground sm:px-8">
+  function openView(id: typeof view) {
+    setError("");
+    setMessage("");
+    setView(id);
+  }
+  function openPassport(item: BarberAppointment) {
+    setError("");
+    setPassportId(item.id);
+  }
+  const cancellationButton = (item: BarberAppointment) => canCancelFutureAppointment(item, now.getTime()) &&
+    <button type="button" disabled={busy} className="admin-action admin-action-destructive min-h-11 text-xs md:text-sm"
+      onClick={() => setCancelAppointment(item)}>Cancelar cita</button>;
+
+  return <main className={`barber-shell admin-shell min-h-screen bg-background px-4 pt-4 font-sans text-foreground sm:px-6 md:pt-6 lg:px-8 ${profile ? "mobile-bottom-space" : "pb-4 md:pb-6"}`}>
     <div className="mx-auto max-w-7xl">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2 md:gap-4 md:border-border md:pb-5">
         <div>
           <p className={label}>Barbería Premium</p>
-          <div className="mt-1 font-display text-3xl">Panel del barbero</div>
+          <div className="mt-1 font-display text-xl md:text-3xl">Panel del barbero</div>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-1.5 md:gap-3">
           {profile && <button type="button" role="switch" aria-checked={onBreak} aria-label="En descanso" disabled={busy}
-            onClick={toggleAvailability} className="flex min-h-11 items-center gap-3 rounded border border-border bg-card px-3 text-sm font-bold focus-visible:outline-accent disabled:opacity-60">
+            onClick={toggleAvailability} className="flex min-h-11 items-center gap-2 rounded-xl border border-border/50 bg-card px-2 text-xs font-bold focus-visible:outline-accent disabled:opacity-60 md:gap-3 md:rounded md:border-border md:px-3 md:text-sm">
             <span className={onBreak ? "text-muted" : "text-accent"}>{onBreak ? "En descanso" : profile.estado_disponibilidad === "ocupado" ? "Ocupado" : "Disponible"}</span>
             <span aria-hidden="true" className={`relative h-6 w-11 rounded-full border ${onBreak ? "border-border bg-foreground/10" : "border-accent bg-accent-gold/25"}`}>
               <motion.span initial={false} animate={{ x: onBreak ? 19 : 0 }} transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 460, damping: 23 }}
@@ -236,8 +251,11 @@ export default function BarberDashboard() {
             </span>
           </button>}
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
-          <a href="/" className="admin-action">Sitio público <ArrowUpRight size={16} aria-hidden="true" /></a>
-          {token && <button type="button" disabled={busy} onClick={logout} className="admin-action"><LogOut size={16} aria-hidden="true" /> Cerrar sesión</button>}
+          <a href="/" aria-label="Sitio público" className="admin-action min-h-11 max-md:w-11 max-md:!p-0 md:min-h-10">
+            <span className="hidden md:inline">Sitio público</span><ArrowUpRight size={16} aria-hidden="true" />
+          </a>
+          {token && <button type="button" aria-label="Cerrar sesión" disabled={busy} onClick={logout}
+            className="admin-action min-h-11 max-md:w-11 max-md:!p-0 md:min-h-10"><LogOut size={16} aria-hidden="true" /> <span className="hidden md:inline">Cerrar sesión</span></button>}
         </div>
       </header>
       {onBreak && <p className="mt-4 border-l-2 border-border bg-card px-4 py-3 text-sm text-muted">Estás en descanso.</p>}
@@ -248,41 +266,43 @@ export default function BarberDashboard() {
       </div>}
       {!token ? <p className="py-12">Inicia sesión desde <a className="text-accent underline" href="/">el sitio público</a> para abrir tu panel.</p>
         : !profile ? (!error ? <p role="status" className="py-12 text-muted">Cargando perfil…</p> : <button className="admin-action mt-4" type="button" onClick={() => window.location.reload()}>Reintentar</button>)
-        : <div className="mt-7 grid gap-7 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-12">
-          <nav aria-label="Panel del barbero" className="flex flex-wrap gap-1 self-start border-b border-border pb-3 lg:sticky lg:top-5 lg:flex-col lg:border-b-0 lg:border-r lg:pr-4">
+        : <div className="mt-3 grid gap-4 md:mt-6 md:grid-cols-[10rem_minmax(0,1fr)] md:gap-7 lg:mt-7 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-12">
+          <nav aria-label="Panel del barbero" className="sticky top-5 hidden flex-col gap-1 self-start border-r border-border pr-4 md:flex">
             {views.map(({ id, label: title, icon: Icon }) => <button key={id} type="button" aria-current={view === id ? "page" : undefined}
-              onClick={() => { setError(""); setMessage(""); setView(id); }} className={`flex min-h-11 items-center gap-2 rounded border-l-2 px-3 text-left text-sm font-bold hover:bg-accent-gold/10 focus-visible:outline-accent ${view === id ? "border-accent text-accent" : "border-transparent text-muted"}`}>
+              onClick={() => openView(id)} className={`flex min-h-11 items-center gap-2 rounded border-l-2 px-3 text-left text-sm font-bold hover:bg-accent-gold/10 focus-visible:outline-accent ${view === id ? "border-accent text-accent" : "border-transparent text-muted"}`}>
               <Icon size={17} aria-hidden="true" /> {title}
             </button>)}
           </nav>
+          <MobilePanelNav items={views.map(item => ({ ...item, label: item.id === "earnings" ? "Ganancias" : item.label }))}
+            active={view} onChange={openView} />
           <AnimatePresence mode="wait" initial={false}>
             <motion.section key={view} initial={reduced ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-              exit={reduced ? undefined : { opacity: 0, y: -6 }} transition={{ duration: reduced ? 0 : 0.2 }} className="min-w-0 pb-12">
+              exit={reduced ? undefined : { opacity: 0, y: -6 }} transition={{ duration: reduced ? 0 : 0.2 }} className="min-w-0 pb-3 md:pb-12">
               {view === "day" && <>
                 <p className={label}>{barberDate.format(now)}</p>
-                <h1 className="my-4 break-words text-4xl sm:text-5xl">{greeting}, <em className="font-editorial text-accent">{firstName}</em></h1>
+                <h1 className="my-1.5 break-words text-xl md:my-4 md:text-5xl">{greeting}, <em className="font-editorial text-accent">{firstName}</em></h1>
                 <motion.div variants={cards} initial={reduced ? false : "hidden"} animate="shown"
-                  className="mt-8 grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-                  <motion.article variants={reduced ? undefined : card} className={`${surface} flex flex-col justify-between lg:row-span-2`}>
+                  className="mt-3 grid grid-cols-2 gap-2.5 md:mt-8 md:grid-cols-1 md:gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+                  <motion.article variants={reduced ? undefined : card} className={`${surface} max-md:col-span-2 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 md:flex md:flex-col md:justify-between lg:row-span-2`}>
                     <p className={label}>Hora en Caracas</p>
-                    <time className="my-6 block font-display text-[clamp(4.75rem,12vw,9rem)] leading-none tabular-nums" dateTime={now.toISOString()}>{time}</time>
-                    <p className="text-sm text-muted">{stats ? `${stats.cortes_hoy} ${stats.cortes_hoy === 1 ? "corte finalizado" : "cortes finalizados"} hoy` : "Consultando actividad de hoy…"}</p>
+                    <time className="block font-display text-5xl leading-none tabular-nums md:my-6 md:text-[clamp(4.75rem,12vw,9rem)]" dateTime={now.toISOString()}>{time}</time>
+                    <p className="col-start-1 row-start-2 text-xs text-muted md:text-sm">{stats ? `${stats.cortes_hoy} ${stats.cortes_hoy === 1 ? "corte finalizado" : "cortes finalizados"} hoy` : "Consultando actividad de hoy…"}</p>
                   </motion.article>
-                  <motion.article variants={reduced ? undefined : card} className={surface}><p className={label}>Citas para hoy</p><p className="mt-3 font-display text-5xl">{stats?.citas_hoy ?? "—"}</p></motion.article>
-                  <motion.article variants={reduced ? undefined : card} className={surface}><p className={label}>Comisiones estimadas hoy</p><p className="mt-3 font-display text-5xl">{stats ? money(stats.estimadas_hoy) : "—"}</p></motion.article>
-                  <motion.article variants={reduced ? undefined : card} className={`${surface} flex flex-wrap items-end justify-between gap-4 border-l-2 border-l-accent-gold lg:col-span-2`}>
+                  <motion.article variants={reduced ? undefined : card} className={surface}><p className={label}>Citas para hoy</p><p className="mt-1 font-display text-2xl leading-none md:mt-3 md:text-5xl">{stats?.citas_hoy ?? "—"}</p></motion.article>
+                  <motion.article variants={reduced ? undefined : card} className={surface}><p className={label}>Comisiones estimadas hoy</p><p className="mt-1 font-display text-2xl leading-none [overflow-wrap:anywhere] md:mt-3 md:text-5xl">{stats ? money(stats.estimadas_hoy) : "—"}</p></motion.article>
+                  <motion.article variants={reduced ? undefined : card} className={`${surface} flex flex-wrap items-end justify-between gap-2.5 border-l-2 border-l-accent-gold max-md:col-span-2 md:gap-4 lg:col-span-2`}>
                     <div className="min-w-0"><p className={label}>Próximo cliente</p>
-                      <h2 className="mt-2 break-words font-editorial text-2xl italic">{next?.cliente_nombre ?? (stats ? "No hay citas confirmadas por atender" : "Consultando agenda…")}</h2>
-                      {next && <p className="mt-2 text-sm text-muted">{appointmentTime(next.inicio_en)} · {next.servicio_nombre}</p>}
+                      <h2 className="mt-1 font-editorial text-lg italic [overflow-wrap:anywhere] md:mt-2 md:text-2xl">{next?.cliente_nombre ?? (stats ? "No hay citas confirmadas por atender" : "Consultando agenda…")}</h2>
+                      {next && <p className="mt-1 text-xs text-muted [overflow-wrap:anywhere] md:mt-2 md:text-sm">{appointmentTime(next.inicio_en)} · {next.servicio_nombre}</p>}
                     </div>
-                    {next && <button type="button" disabled={busy} className="admin-primary" onClick={() => void updateAppointment(next)}>Iniciar Atención</button>}
+                    {next && <button type="button" disabled={busy} className="admin-primary min-h-11 text-xs md:text-sm" onClick={() => void updateAppointment(next)}>Iniciar Atención</button>}
                   </motion.article>
-                  <motion.section variants={reduced ? undefined : card} aria-labelledby="upcoming-title" className={`${surface} lg:col-span-2`}>
-                    <h2 id="upcoming-title" className="font-editorial text-2xl italic">Próximas Citas</h2>
-                    {upcoming?.length ? <ul className="mt-4 divide-y divide-border border-y border-border">
-                      {upcoming.map(item => <li key={item.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-3">
+                  <motion.section variants={reduced ? undefined : card} aria-labelledby="upcoming-title" className={`${surface} max-md:col-span-2 lg:col-span-2`}>
+                    <h2 id="upcoming-title" className="font-editorial text-lg italic md:text-2xl">Próximas Citas</h2>
+                    {upcoming?.length ? <ul className="mt-2 divide-y divide-border/50 border-y border-border/50 md:mt-4 md:divide-border md:border-border">
+                      {upcoming.map(item => <li key={item.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2 md:py-3">
                         <time className="text-sm font-bold text-accent" dateTime={item.inicio_en}>{dateLabel(item.fecha_local)} · {appointmentTime(item.inicio_en)}</time>
-                        <span className="min-w-0 flex-1 basis-36 break-words"><strong>{item.cliente_nombre}</strong> <span className="text-sm text-muted">· {item.servicio_nombre}</span></span>
+                        <span className="min-w-0 flex-1 basis-36 break-words text-xs md:text-base"><strong>{item.cliente_nombre}</strong> <span className="text-xs text-muted md:text-sm">· {item.servicio_nombre}</span></span>
                         <AppointmentStatusBadge status={item.estado} label={appointmentLabels[item.estado]} />
                       </li>)}
                     </ul> : <p className="mt-3 text-sm text-muted" role="status">{upcoming ? "No tienes citas próximas." : "Consultando próximas citas…"}</p>}
@@ -290,39 +310,58 @@ export default function BarberDashboard() {
                 </motion.div>
               </>}
               {view === "agenda" && <>
-                <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-                  <div><h1 className="font-editorial text-4xl italic">Mi Agenda</h1>
-                    <p className="mt-2 text-sm text-muted">{dateLabel(viewedDate)}</p></div>
+                <div className="mb-3 flex flex-wrap items-end justify-between gap-2.5 md:mb-6 md:gap-4">
+                  <div><h1 className="font-editorial text-xl italic md:text-3xl">Mi Agenda</h1>
+                    <p className="mt-2 hidden text-sm text-muted md:block">{dateLabel(viewedDate)}</p></div>
                   <div className="flex flex-wrap items-end gap-2">
-                    <label className="grid gap-1 text-sm font-bold">Fecha de la agenda
-                      <input type="date" min="0001-01-01" max="9999-12-31" className="admin-input bg-card text-foreground" value={viewedDate}
+                    <label className="grid min-w-0 max-w-full gap-1 text-sm font-bold">
+                      <span className="sr-only md:not-sr-only">Fecha de la agenda</span>
+                      <input type="date" min="0001-01-01" max="9999-12-31" className="admin-input bg-card text-foreground max-md:h-11 max-md:rounded-xl max-md:border-border/50 max-md:px-2.5 max-md:py-1" value={viewedDate}
                         onChange={event => {
                           if (event.currentTarget.validity.valid) { setAgendaError(""); setAgendaDate(event.currentTarget.value); }
                         }} />
                     </label>
-                    <button type="button" onClick={() => { setAgendaError(""); setAgendaDate(""); }} className="admin-action">Hoy</button>
+                    <button type="button" onClick={() => { setAgendaError(""); setAgendaDate(""); }} className="admin-action min-h-11 text-xs md:min-h-10 md:text-sm">Hoy</button>
                   </div>
                 </div>
                 {agendaError ? <div className={surface}><p role="alert" className="text-negative">{agendaError}</p>
                   <button type="button" className="admin-action mt-3" onClick={refresh}>Reintentar</button></div>
-                  : agendaItems?.length ? <ul className="divide-y divide-border border-y border-border">
+                  : agendaItems?.length ? <>
+                  <ul aria-label="Citas de mi agenda" className="flex flex-col gap-2.5 md:hidden">
+                    {agendaItems.map(item => <li key={item.id} className={`${surface} space-y-1.5`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <time className="font-bold text-accent" dateTime={item.inicio_en}>{appointmentTime(item.inicio_en)}</time>
+                        <AppointmentStatusBadge status={item.estado} label={appointmentLabels[item.estado]} />
+                      </div>
+                      <div className="[overflow-wrap:anywhere]">
+                        <p className="text-sm font-bold">{item.cliente_nombre}</p>
+                        <p className="text-xs text-muted">{item.servicio_nombre}</p>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {canOpen(item) && <button type="button" onClick={() => openPassport(item)} className="admin-action min-h-11 text-xs">
+                          Ver cita <ArrowUpRight size={16} aria-hidden="true" />
+                        </button>}
+                        {cancellationButton(item)}
+                      </div>
+                    </li>)}
+                  </ul>
+                  <ul className="hidden divide-y divide-border border-y border-border md:block">
                   {agendaItems.map(item => <li key={item.id}
                     className="flex flex-wrap items-center gap-x-3 border-l-2 border-l-transparent hover:border-l-accent-terracotta focus-within:border-l-accent-terracotta">
-                    <button type="button" disabled={!canOpen(item)} onClick={() => { setError(""); setPassportId(item.id); }}
+                    <button type="button" disabled={!canOpen(item)} onClick={() => openPassport(item)}
                       className="flex min-w-0 flex-1 basis-60 flex-wrap items-center gap-x-5 gap-y-2 px-2 py-4 text-left enabled:hover:bg-card focus-visible:outline-accent">
                       <time className="shrink-0 font-display text-2xl text-accent" dateTime={item.inicio_en}>{appointmentTime(item.inicio_en)}</time>
                       <span className="min-w-0 flex-1 basis-32 break-words"><strong className="block">{item.cliente_nombre}</strong><span className="text-sm text-muted">{item.servicio_nombre}</span></span>
                       <AppointmentStatusBadge status={item.estado} label={appointmentLabels[item.estado]} />
                       {canOpen(item) && <ArrowUpRight size={16} aria-hidden="true" />}
                     </button>
-                    {canCancelFutureAppointment(item, now.getTime()) && <button type="button" disabled={busy}
-                      className="admin-action admin-action-destructive mb-2 sm:mb-0"
-                      onClick={() => setCancelAppointment(item)}>Cancelar cita</button>}
+                    {cancellationButton(item)}
                   </li>)}
-                </ul> : <p className={surface} role="status">{agendaItems ? "No tienes citas para esta fecha." : "Consultando agenda…"}</p>}
+                </ul></> : agendaItems ? <p className={surface} role="status">No tienes citas para esta fecha.</p>
+                  : <PanelRowsSkeleton label="Consultando agenda" />}
               </>}
               {view === "earnings" && <>
-                <h1 className="font-editorial text-4xl italic">Mis Ganancias</h1>
+                <h1 className="font-editorial text-xl italic md:text-3xl">Mis Ganancias</h1>
                 <p className="mb-6 mt-2 text-sm text-muted">Comisiones de cortes finalizados · semana desde el lunes</p>
                 <div className={surface}>
                   <dl className="grid gap-6 sm:grid-cols-2">
@@ -334,7 +373,7 @@ export default function BarberDashboard() {
                 </div>
               </>}
               {view === "profile" && <>
-                <h1 className="mb-6 font-editorial text-4xl italic">Mi Perfil</h1>
+                <h1 className="mb-6 font-editorial text-xl italic md:text-3xl">Mi Perfil</h1>
                 <div className={`${surface} space-y-7`}>
                   <ProfileAvatar name={profile.nombre} url={profile.avatar_url ?? profile.foto_url} token={token}
                     onChange={url => setProfile(current => current && { ...current, avatar_url: url })} onUnauthorized={leave} />
@@ -352,7 +391,7 @@ export default function BarberDashboard() {
             </motion.section>
           </AnimatePresence>
         </div>}
-      {selected && <BarberPassport appointment={selected} token={token} reduced={reduced} busy={busy} error={error}
+      {selected && <BarberPassport appointment={selected} token={token} busy={busy} error={error}
         onClose={() => { setError(""); setPassportId(null); }} onChange={updateAppointment} onError={reportError} />}
       {cancelAppointment && <CancelAppointmentDialog name={cancelAppointment.cliente_nombre} reasonRequired={false}
         onClose={() => setCancelAppointment(null)} onConfirm={reason => cancelFromAgenda(cancelAppointment, reason)} />}

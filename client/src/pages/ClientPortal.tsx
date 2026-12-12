@@ -192,9 +192,9 @@ export default function ClientPortal() {
   const ThemeIcon = theme === "dark" ? Sun : Moon;
   const themeLabel = theme === "dark" ? "Activar tema claro" : "Activar tema oscuro";
 
-  return <main className="client-shell min-h-screen bg-admin-bg px-4 py-6 font-sans text-admin-text sm:px-8">
+  return <main className="client-shell min-h-screen bg-admin-bg px-4 py-4 font-sans text-admin-text sm:px-6 md:py-6 lg:px-8">
     <div className="mx-auto max-w-6xl">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-admin-border pb-4">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-admin-border/50 pb-2 md:gap-3 md:border-admin-border md:pb-4">
         <a href="/" className="flex items-center gap-2 font-display text-xl tracking-widest text-admin-accent focus-visible:outline-admin-accent sm:text-2xl">
           <Scissors aria-hidden="true" size={21} strokeWidth={1.5} /> Barbería Premium
         </a>
@@ -203,16 +203,18 @@ export default function ClientPortal() {
             <motion.span key={theme} initial={reduced ? false : { opacity: 0, rotate: -25 }} animate={{ opacity: 1, rotate: 0 }}
               transition={{ duration: reduced ? 0 : 0.2 }}><ThemeIcon aria-hidden="true" size={19} /></motion.span>
           </button>
-          <a className="admin-action" href="/">Volver a la barbería <ArrowUpRight aria-hidden="true" size={16} /></a>
-          {signedIn && <button type="button" className="admin-action" onClick={() => { endSession(); window.location.assign("/"); }}>
-            <LogOut aria-hidden="true" size={16} /> Cerrar sesión
+          <a className="admin-action min-h-11 max-md:w-11 max-md:!p-0 md:min-h-10" aria-label="Volver a la barbería" href="/">
+            <span className="hidden md:inline">Volver a la barbería</span><ArrowUpRight aria-hidden="true" size={16} />
+          </a>
+          {signedIn && <button type="button" aria-label="Cerrar sesión" className="admin-action min-h-11 max-md:w-11 max-md:!p-0 md:min-h-10" onClick={() => { endSession(); window.location.assign("/"); }}>
+            <LogOut aria-hidden="true" size={16} /> <span className="hidden md:inline">Cerrar sesión</span>
           </button>}
         </div>
       </header>
       {toast && <div role={toast.kind === "error" ? "alert" : "status"} className={`admin-surface vip-toast fixed inset-x-4 top-4 z-[70] p-4 text-sm sm:left-auto sm:right-6 sm:max-w-sm ${toast.kind === "error" ? "text-admin-negative" : "text-admin-positive"}`}>{toast.message}</div>}
-      <div className="mx-auto max-w-4xl py-8 text-center sm:py-12">
+      <div className="mx-auto max-w-4xl py-3 text-left md:py-12 md:text-center">
         <p className="text-xs font-bold uppercase tracking-[0.24em] text-admin-accent">Mi cuenta</p>
-        <h1 className="mt-3 break-words font-display text-5xl leading-none tracking-wide sm:text-7xl">
+        <h1 className="mt-1.5 break-words font-display text-3xl leading-none tracking-wide md:mt-3 md:text-7xl">
           {profile ? <>Hola, {profile.nombre.trim().split(/\s+/)[0]}</> : "Portal del cliente"}
         </h1>
       </div>
@@ -223,21 +225,24 @@ export default function ClientPortal() {
           {token && <button type="button" className="admin-action" onClick={() => { setLoadingProfile(true); setProfileError(""); setProfileRetry(value => value + 1); }}>Reintentar</button>}
         </div>
       </div> : <>
-        <div role="tablist" aria-label="Secciones de mi cuenta" className="mb-7 flex flex-wrap justify-center gap-2 border-b border-admin-border pb-3">
+        <div role="tablist" aria-label="Secciones de mi cuenta"
+          className="mb-3 flex max-w-full gap-1 overflow-x-auto overscroll-x-contain whitespace-nowrap border-b border-admin-border/50 px-1 motion-safe:scroll-smooth md:mb-7 md:justify-center md:gap-2 md:border-admin-border md:pb-3">
           {tabs.map(([id, label, Icon], index) => <button key={id} type="button" id={`client-tab-${id}`} role="tab" aria-selected={tab === id}
-            aria-controls="client-tab-panel" tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} onKeyDown={event => moveTab(event, index)}
-            className={`inline-flex min-h-11 items-center gap-2 rounded border px-3 py-2 text-left text-sm font-bold focus-visible:outline-admin-accent
-              ${tab === id ? "border-gold bg-gold/20 text-admin-accent" : "border-transparent text-admin-muted hover:bg-gold/10 hover:text-admin-text"}`}>
-            <Icon aria-hidden="true" size={17} className="shrink-0" />{label}
+            aria-controls="client-tab-panel" aria-label={label} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} onKeyDown={event => moveTab(event, index)}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-2 py-1.5 text-left text-xs font-bold focus-visible:outline-admin-accent md:gap-2 md:rounded md:border md:px-3 md:py-2 md:text-sm
+              ${tab === id ? "border-admin-accent text-admin-accent md:border-gold md:bg-gold/20" : "border-transparent text-admin-muted hover:bg-gold/10 hover:text-admin-text"}`}>
+            <Icon aria-hidden="true" size={17} strokeWidth={1.5} className="size-3.5 shrink-0 md:size-[17px]" />
+            <span className="md:hidden">{id === "passport" ? "Pasaporte" : label}</span>
+            <span className="hidden md:inline">{label}</span>
           </button>)}
         </div>
         <section id="client-tab-panel" role="tabpanel" aria-labelledby={`client-tab-${tab}`}>
           <motion.div key={tab} initial={reduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
             transition={{ duration: reduced ? 0 : 0.3 }}>
-            {tab === "appointments" && <div className="space-y-8">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-display text-4xl tracking-wide">Mis citas</h2>
-                <a href="/" className="admin-action">Explorar servicios <ArrowUpRight aria-hidden="true" size={16} /></a>
+            {tab === "appointments" && <div className="space-y-4 md:space-y-8">
+              <div className="flex flex-wrap items-center justify-between gap-2 md:gap-3">
+                <h2 className="font-display text-xl tracking-wide md:text-3xl">Mis citas</h2>
+                <a href="/" className="admin-action min-h-11 text-xs md:min-h-10 md:text-sm">Explorar servicios <ArrowUpRight aria-hidden="true" size={16} /></a>
               </div>
               {appointmentError ? <div className="admin-surface space-y-3 p-5">
                 <p role="alert" className="text-admin-negative">{appointmentError}</p>
