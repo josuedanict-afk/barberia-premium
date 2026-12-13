@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcrypt";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { pool } from "../config/db.js";
+import { lockConflicts } from "../lib/appointmentConflicts.js";
 import { optionalAuth, requireAuth } from "../middleware/auth.js";
 import { developmentOtpCode, emailPattern, otpContact, otpDigest, otpPattern } from "../lib/otp.js";
 import { logAppointmentConfirmationReminder } from "../jobs/appointmentConfirmation.js";
@@ -198,11 +199,7 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
         return wall.minute >= first && wall.minute + duration <= Number(schedule.end_min) && (wall.minute - first) % duration === 0;
       });
       if (!scheduled) continue;
-      const conflicts = await client.query<{ id: number }>(`SELECT c.id FROM citas c JOIN servicios s ON s.id = c.servicio_id
-        WHERE c.profesional_id = $1 AND c.estado IN ('pendiente', 'confirmada', 'en_atencion')
-          AND c.inicio_en < $3::timestamptz
-          AND GREATEST(c.fin_en, c.inicio_en + make_interval(mins => c.duracion_aplicada_min + s.buffer_min)) > $2::timestamptz
-        FOR UPDATE OF c`, [candidate.usuario_id, start.toISOString(), end.toISOString()]);
+      const conflicts = await lockConflicts(client, candidate.usuario_id, start.toISOString(), end.toISOString());
       if (process.env.NODE_ENV !== "production") console.log("Diagnóstico de solapamiento", { profesional_id: candidate.usuario_id, inicio_en: start.toISOString(), fin_con_buffer_en: end.toISOString(), citas_conflictivas: conflicts.rows.map((row) => row.id) });
       if (conflicts.rows.length > 0) continue;
       const blocked = await client.query<{ id: string }>(`SELECT id FROM bloqueos_agenda

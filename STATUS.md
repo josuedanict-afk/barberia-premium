@@ -469,3 +469,9 @@
 
 - Desde 1024 px, el botón y el enlace se alinean a la izquierda con el título y el párrafo. El margen superior pasa de 32 a 24 px y la separación entre acciones de 24 a 16 px. Se conservan los tamaños, colores y la disposición centrada por debajo de 1024 px.
 - Brave midió el mismo borde izquierdo para los cuatro elementos a 1024, 1280 y 1440 px, y el mismo centro a 320, 768 y 1023 px. Pasó `npm run build` en `client/` con el aviso de Vite por el paquete principal de 604,04 kB.
+
+## Ticket 70 · Reasignación de barberos en la agenda
+
+- Administración y recepción pueden reasignar citas pendientes o confirmadas desde las tarjetas y la tabla. El diálogo muestra el resumen, el barbero actual y los demás profesionales activos. Ante un conflicto permite elegir otro barbero. Al guardar se actualiza la agenda y aparece la confirmación.
+- `PATCH /api/admin/appointments/:id/reassign` valida sucursal, estado, profesional, turno, bloqueos y solapamientos con margen dentro de una transacción. Conserva el precio, la duración y el horario. Actualiza la comisión del nuevo barbero y registra el actor y ambos IDs en la auditoría, sin migración.
+- Pasaron las dos compilaciones y las 43 pruebas. Dos reasignaciones simultáneas al mismo horario produjeron un éxito y un HTTP 409. Brave verificó el conflicto, el reintento y la actualización con API simulada a 320 y 1280 px, sin desbordamiento. Vite mantiene el aviso por el paquete principal de 604,04 kB.

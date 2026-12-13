@@ -10,6 +10,7 @@ let branchId: number;
 let otherBranchId: number;
 let serviceId: number;
 let professionalId: number;
+let newBarberId: number;
 let staffId: number;
 let clientId: number;
 let token: string;
@@ -34,6 +35,10 @@ describe("estadísticas del panel", () => {
     if (otherBranchId) await pool.query("DELETE FROM pagos WHERE sucursal_id = $1", [otherBranchId]);
     if (ids.length) await pool.query("DELETE FROM pagos WHERE cita_id = ANY($1::int[])", [ids]);
     if (ids.length) await pool.query("DELETE FROM citas WHERE id = ANY($1::int[])", [ids]);
+    if (newBarberId) {
+      await pool.query("DELETE FROM perfiles_profesional WHERE usuario_id = $1", [newBarberId]);
+      await pool.query("DELETE FROM usuarios WHERE id = $1", [newBarberId]);
+    }
     if (professionalId) await pool.query("DELETE FROM perfiles_profesional WHERE usuario_id = $1", [professionalId]);
     if (professionalId) await pool.query("DELETE FROM usuarios WHERE id = ANY($1::int[])", [[professionalId, staffId, clientId]]);
     if (serviceId) await pool.query("DELETE FROM servicios WHERE id = $1", [serviceId]);
@@ -156,5 +161,36 @@ describe("estadísticas del panel", () => {
     expect(profile.body.user).toEqual(updated.body.user);
     const client = await pool.query("SELECT email FROM usuarios WHERE id = $1", [clientId]);
     expect(client.rows[0]?.email).toBe(occupied);
+  });
+
+  it("reasigna una sola cita concurrente y conserva el precio y la trazabilidad", async () => {
+    newBarberId = (await pool.query(`INSERT INTO usuarios (sucursal_id, nombre, rol)
+      VALUES ($1, 'Luis', 'profesional') RETURNING id`, [branchId])).rows[0].id;
+    await pool.query(`INSERT INTO perfiles_profesional (usuario_id, sucursal_id, porcentaje_comision)
+      VALUES ($1, $2, 62.5)`, [newBarberId, branchId]);
+    const rows = await pool.query<{ id: number }>(`INSERT INTO citas (sucursal_id, cliente_nombre, cliente_telefono,
+      profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado)
+      SELECT $1, 'Cambio', '5551234567', $2, $3, '2030-01-01 14:00+00', '2030-01-01 14:30+00', estado, 11, 30, 45
+      FROM unnest(ARRAY['pendiente','confirmada','cancelada','completada','en_atencion','no_asistio']) estado RETURNING id`,
+      [branchId, professionalId, serviceId]);
+    const cases = rows.rows.map(row => row.id);
+    ids.push(...cases);
+    const change = (id: number, target: unknown = newBarberId, auth = token) =>
+      request(app).patch(`/api/admin/appointments/${id}/reassign`).set("Authorization", `Bearer ${auth}`)
+        .send({ new_professional_id: target });
+    expect((await change(cases[0]!, newBarberId, clientToken)).status).toBe(403);
+    expect((await change(cases[0]!, String(newBarberId))).status).toBe(400);
+    expect((await change(cases[0]!, professionalId)).status).toBe(400);
+    for (const id of cases.slice(2)) expect((await change(id)).status).toBe(400);
+    expect((await change(cases[0]!)).status).toBe(409);
+    await pool.query(`INSERT INTO horarios_profesional (profesional_id, dia_semana, hora_inicio, hora_fin)
+      VALUES ($1, 2, '09:00', '12:00')`, [newBarberId]);
+    const results = await Promise.all(cases.slice(0, 2).map(id => change(id)));
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(results.find(r => r.status === 409)?.body.error).toBe("El barbero Luis ya tiene una cita en este horario.");
+    const audit = await pool.query(`SELECT c.profesional_id, c.precio_aplicado, c.comision_pct_aplicado,
+      a.actor_usuario_id, a.motivo FROM citas c JOIN auditoria_citas a ON a.cita_id = c.id WHERE c.id = ANY($1::int[])`, [cases]);
+    expect(audit.rows).toEqual([{ profesional_id: newBarberId, precio_aplicado: "11.00", comision_pct_aplicado: "62.50",
+      actor_usuario_id: staffId, motivo: `Reasignación manual de barbero (anterior: ${professionalId}, nuevo: ${newBarberId})` }]);
   });
 });

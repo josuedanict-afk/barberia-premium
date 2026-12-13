@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowUpRight, CalendarDays, CalendarOff, Check, Clock3, CreditCard, LogOut, Moon, Search, Scissors, Shield, Sun, UserRound, Users, Wallet, X } from "lucide-react";
+import { ArrowRightLeft, ArrowUpRight, CalendarDays, CalendarOff, Check, Clock3, CreditCard, LogOut, Moon, Search, Scissors, Shield, Sun, UserRound, Users, Wallet, X } from "lucide-react";
 import AdminBlocks from "./AdminBlocks";
 import AdminCaja from "./AdminCaja";
 import AdminProfile from "./AdminProfile";
@@ -12,7 +12,7 @@ import SheetCloseButton from "../components/SheetCloseButton";
 import AppointmentStatusBadge from "../components/AppointmentStatusBadge";
 import CancelAppointmentDialog, { canCancelFutureAppointment } from "../components/CancelAppointmentDialog";
 import { useAdminReceipt } from "../components/AdminReceipt";
-import { adminJson, branchDay, staffRoles, type StaffProfile } from "../lib/admin";
+import { adminJson, branchDay, staffRoles, type OperationsContext, type StaffProfile } from "../lib/admin";
 import { useTheme } from "../lib/useTheme";
 import { useFocusRefresh } from "../lib/useFocusRefresh";
 
@@ -21,6 +21,7 @@ type Appointment = {
   cliente_nombre: string;
   cliente_telefono: string | null;
   servicio_nombre: string;
+  profesional_id: number;
   profesional_nombre: string;
   inicio_en: string;
   fin_en: string;
@@ -68,6 +69,70 @@ function awaitingConfirmation(item: Appointment, now: number) {
   return item.por_confirmar && Date.parse(item.inicio_en) > now;
 }
 
+function ReassignDialog({ item, token, saving, onClose, onConfirm }: {
+  item: Appointment;
+  token: string;
+  saving: boolean;
+  onClose: () => void;
+  onConfirm: (id: number) => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [options, setOptions] = useState<OperationsContext["professionals"] | null>(null);
+  const [selected, setSelected] = useState("");
+  const [error, setError] = useState("");
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    adminJson<OperationsContext>(token, "/api/admin/operations/context", { signal: controller.signal })
+      .then(data => setOptions(data.professionals.filter(person => person.id !== item.profesional_id)))
+      .catch(() => { if (!controller.signal.aborted) setError("No se pudo cargar la lista de barberos."); });
+    return () => controller.abort();
+  }, [token, item.profesional_id]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || !selected) return;
+    setError("");
+    try { await onConfirm(Number(selected)); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo reasignar la cita."); }
+  }
+
+  return <dialog ref={dialog} aria-labelledby="reassign-title" aria-describedby="reassign-summary"
+    onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}
+    className="admin-surface admin-modal-dialog responsive-dialog text-foreground backdrop:bg-photo-surface/80 md:max-w-md">
+    <SheetCloseButton onClose={onClose} disabled={saving} />
+    <h2 id="reassign-title" className="flex items-center gap-2 pr-9 font-display text-2xl text-accent md:text-3xl">
+      <ArrowRightLeft aria-hidden="true" size={22} strokeWidth={1.5} /> Reasignar barbero
+    </h2>
+    <div id="reassign-summary" className="my-4 space-y-1 rounded-md border border-border bg-accent-gold/5 p-3 text-sm [overflow-wrap:anywhere]">
+      <p>Cita de <strong>{item.cliente_nombre}</strong> para {item.servicio_nombre} a las <strong>{hour(item.inicio_en, item.zona_horaria)}</strong></p>
+      <p className="text-muted">Actualmente asignado a: <strong className="text-accent">{item.profesional_nombre}</strong></p>
+    </div>
+    <form onSubmit={submit} className="space-y-4">
+      {options === null ? !error && <p role="status" className="text-sm text-muted">Cargando barberos…</p>
+        : options.length === 0 ? <p role="status" className="text-sm text-muted">No hay otros barberos activos en esta sucursal.</p>
+        : <label className="grid gap-1 text-sm font-bold">Nuevo barbero
+          <select required className="admin-input min-h-11 min-w-0" disabled={saving} value={selected}
+            onChange={event => { setSelected(event.target.value); setError(""); }}>
+            <option value="" disabled>Selecciona un barbero</option>
+            {options.map(person => <option key={person.id} value={person.id}>{person.nombre}</option>)}
+          </select>
+        </label>}
+      {error && <p role="alert" className="text-sm text-negative [overflow-wrap:anywhere]">{error}</p>}
+      <div className="flex flex-col-reverse gap-2 md:flex-row md:justify-end">
+        <button type="button" className="admin-action" disabled={saving} onClick={onClose}>Cancelar</button>
+        <button type="submit" className="admin-primary" disabled={saving || !selected} aria-busy={saving}>
+          {saving ? "Reasignando…" : "Confirmar Reasignación"}
+        </button>
+      </div>
+    </form>
+  </dialog>;
+}
+
 export default function AdminDashboard() {
   const { theme, toggleTheme } = useTheme();
   const reducedMotion = useReducedMotion();
@@ -95,6 +160,7 @@ export default function AdminDashboard() {
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [manualAppointment, setManualAppointment] = useState<Appointment | null>(null);
   const [cancelAppointment, setCancelAppointment] = useState<Appointment | null>(null);
+  const [reassignment, setReassignment] = useState<Appointment | null>(null);
   const [manualError, setManualError] = useState("");
   const manualDialog = useRef<HTMLDialogElement>(null);
   const paymentDialog = useRef<HTMLDialogElement>(null);
@@ -236,6 +302,7 @@ export default function AdminDashboard() {
     setPaymentAppointment(null);
     setManualAppointment(null);
     setCancelAppointment(null);
+    setReassignment(null);
     setManualError("");
     setView("agenda");
   }
@@ -302,6 +369,20 @@ export default function AdminDashboard() {
       showToast("success", action.state === "en_atencion" ? "Check-in registrado." : "Cita confirmada.");
     } catch (cause) { const message = cause instanceof Error ? cause.message : "Error de conexión."; setError(message); showToast("error", message); }
     finally { setUpdatingId(null); }
+  }
+
+  async function reassign(item: Appointment, professionalId: number) {
+    setUpdatingId(item.id);
+    try {
+      const { appointment } = await adminJson<{ appointment: Pick<Appointment, "profesional_id" | "profesional_nombre"> }>(
+        token, `/api/admin/appointments/${item.id}/reassign`, {
+          method: "PATCH", body: JSON.stringify({ new_professional_id: professionalId }),
+        });
+      if (localStorage.getItem("staff_token") !== token) return;
+      setAppointments(current => current.map(row => row.id === item.id ? { ...row, ...appointment } : row));
+      setReassignment(null);
+      showToast("success", `Cita reasignada a ${appointment.profesional_nombre}.`);
+    } finally { setUpdatingId(null); }
   }
 
   async function cancelFromAgenda(item: Appointment, reason: string) {
@@ -391,6 +472,11 @@ export default function AdminDashboard() {
           className="admin-action min-h-11">{item.estado === "completada" ? "Cobrar" : "Completar y Cobrar"}</button>
         : item.estado === "completada" ? <Check aria-label="Cobro completado" size={18} className="text-positive" />
         : !canManual && !canCancel && <span className="text-muted md:inline-block hidden">—</span>}
+      {canManageConfirmation && (item.estado === "pendiente" || item.estado === "confirmada") &&
+        <button type="button" className="admin-action min-h-11" disabled={updatingAgenda} aria-haspopup="dialog"
+          aria-label={`Reasignar la cita de ${item.cliente_nombre}`} onClick={() => setReassignment(item)}>
+          <ArrowRightLeft aria-hidden="true" size={17} strokeWidth={1.5} /> Reasignar
+        </button>}
       {canCancel && <button type="button" disabled={updatingAgenda} className="admin-action admin-action-destructive min-h-11"
         onClick={() => setCancelAppointment(item)}>Cancelar cita</button>}
     </div>;
@@ -541,6 +627,8 @@ export default function AdminDashboard() {
       </div>}
       {error && <p role="alert" className="mt-4 rounded border border-negative/50 p-4 text-negative">{error}</p>}
       {toast && <div role={toast.kind === "error" ? "alert" : "status"} className={`admin-surface admin-toast fixed right-4 top-4 z-[60] max-w-[calc(100%-2rem)] border-l-2 px-5 py-3 sm:max-w-sm ${toast.kind === "error" ? "border-l-accent-oxblood text-negative" : "border-l-accent-sage text-positive"}`}>{toast.message}</div>}
+      {reassignment && <ReassignDialog item={reassignment} token={token} saving={updatingId !== null}
+        onClose={() => setReassignment(null)} onConfirm={id => reassign(reassignment, id)} />}
       {cancelAppointment && <CancelAppointmentDialog name={cancelAppointment.cliente_nombre} reasonRequired={cancelAppointment.estado === "en_atencion"}
         onClose={() => setCancelAppointment(null)} onConfirm={reason => cancelFromAgenda(cancelAppointment, reason)} />}
       {manualAppointment && <dialog ref={manualDialog} aria-labelledby="admin-confirm-title" aria-describedby="admin-confirm-help"

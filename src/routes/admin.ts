@@ -1,5 +1,6 @@
 import { Router, type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express";
 import { pool } from "../config/db.js";
+import { lockConflicts } from "../lib/appointmentConflicts.js";
 import { cancellationDeadlineError } from "../lib/appointmentCancellation.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireRole } from "../middleware/rbac.js";
@@ -56,7 +57,7 @@ adminRouter.get("/appointments/today", requireAuth, requireRole(["admin", "recep
   }
   try {
     const result = await pool.query(
-      `SELECT c.id, c.cliente_nombre, c.cliente_telefono,
+      `SELECT c.id, c.profesional_id, c.cliente_nombre, c.cliente_telefono,
               s.nombre AS servicio_nombre, p.nombre AS profesional_nombre,
               c.inicio_en, c.fin_en, c.estado, c.estado_confirmacion, c.precio_aplicado, suc.zona_horaria,
               (c.inicio_en AT TIME ZONE suc.zona_horaria)::date::text AS fecha_local,
@@ -204,6 +205,67 @@ adminRouter.post("/appointments/:id/pay", requireAuth, requireRole(["admin", "re
   } catch (error) {
     await client.query("ROLLBACK");
     next(error);
+  } finally { client.release(); }
+});
+
+adminRouter.patch("/appointments/:id/reassign", requireAuth, requireRole(["admin", "recepcion"]), async (req, res) => {
+  const id = Number(req.params.id);
+  const target: unknown = req.body?.new_professional_id;
+  if (typeof req.params.id !== "string" || !/^[1-9]\d*$/.test(req.params.id) || id > 2147483647 ||
+      typeof target !== "number" || !Number.isInteger(target) || target < 1 || target > 2147483647) {
+    res.status(400).json({ error: "Identificador de cita o barbero inválido." });
+    return;
+  }
+  const actor = req.user!.id;
+  const client = await pool.connect();
+  async function reject(status: number, error: string) {
+    await client.query("ROLLBACK");
+    res.status(status).json({ error });
+  }
+  try {
+    await client.query("BEGIN");
+    // Mismo orden de bloqueo que reservas y cierres, incluso si la agenda está vacía.
+    await client.query(`SELECT b.id FROM sucursales b JOIN usuarios u ON u.sucursal_id = b.id
+      WHERE u.id = $1 FOR UPDATE OF b`, [actor]);
+    const { rows: [current] } = await client.query<{
+      sucursal_id: number; profesional_id: number; estado: string; inicio: string; fin: string; zona_horaria: string;
+    }>(`SELECT c.sucursal_id, c.profesional_id, c.estado, c.inicio_en::text AS inicio, b.zona_horaria,
+        GREATEST(c.fin_en, c.inicio_en + make_interval(mins => c.duracion_aplicada_min + s.buffer_min))::text AS fin
+      FROM citas c JOIN servicios s ON s.id = c.servicio_id
+      JOIN sucursales b ON b.id = c.sucursal_id JOIN usuarios staff ON staff.sucursal_id = b.id
+      WHERE c.id = $1 AND staff.id = $2 FOR UPDATE OF c`, [id, actor]);
+    if (!current) return await reject(404, "Cita no encontrada.");
+    if (!["pendiente", "confirmada"].includes(current.estado)) {
+      return await reject(400, "Solo se pueden reasignar citas pendientes o confirmadas.");
+    }
+    if (current.profesional_id === target) return await reject(400, "Elige otro barbero.");
+    const { rows: [barber] } = await client.query<{ nombre: string; porcentaje_comision: string }>(
+      `SELECT u.nombre, p.porcentaje_comision FROM perfiles_profesional p JOIN usuarios u ON u.id = p.usuario_id
+       WHERE p.usuario_id = $1 AND p.sucursal_id = $2 AND u.sucursal_id = $2
+         AND p.activo AND u.activo AND u.rol = 'profesional' FOR UPDATE OF p, u`, [target, current.sucursal_id]);
+    if (!barber) return await reject(404, "Barbero no encontrado o inactivo.");
+    const { inicio, fin, sucursal_id, zona_horaria } = current;
+    const conflicts = await lockConflicts(client, target, inicio, fin, id);
+    if (conflicts.rows.length) return await reject(409, `El barbero ${barber.nombre} ya tiene una cita en este horario.`);
+    const availability = await client.query(`SELECT 1 FROM horarios_profesional h
+      WHERE h.profesional_id = $1 AND h.dia_semana = EXTRACT(DOW FROM ($2::timestamptz AT TIME ZONE $4))
+        AND ($2::timestamptz AT TIME ZONE $4)::time >= h.hora_inicio
+        AND ($3::timestamptz AT TIME ZONE $4) <= ($2::timestamptz AT TIME ZONE $4)::date + h.hora_fin
+        AND NOT EXISTS (SELECT 1 FROM bloqueos_agenda WHERE sucursal_id = $5 AND retirado_en IS NULL
+          AND (profesional_id IS NULL OR profesional_id = $1) AND inicio_en < $3 AND fin_en > $2)
+      LIMIT 1 FOR SHARE OF h`, [target, inicio, fin, zona_horaria, sucursal_id]);
+    if (!availability.rows.length) return await reject(409, "El horario está bloqueado o fuera del turno del barbero.");
+    const updated = await client.query(`UPDATE citas SET profesional_id = $2, comision_pct_aplicado = $3
+      WHERE id = $1 RETURNING id, profesional_id, comision_pct_aplicado, precio_aplicado, estado`,
+      [id, target, barber.porcentaje_comision]);
+    await client.query(`INSERT INTO auditoria_citas (cita_id, actor_usuario_id, estado_anterior, estado_nuevo, motivo)
+      VALUES ($1, $2, $3, $3, $4)`, [id, actor, current.estado,
+      `Reasignación manual de barbero (anterior: ${current.profesional_id}, nuevo: ${target})`]);
+    await client.query("COMMIT");
+    res.json({ appointment: { ...updated.rows[0], profesional_nombre: barber.nombre } });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
   } finally { client.release(); }
 });
 
