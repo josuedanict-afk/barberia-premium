@@ -475,3 +475,8 @@
 - Administración y recepción pueden reasignar citas pendientes o confirmadas desde las tarjetas y la tabla. El diálogo muestra el resumen, el barbero actual y los demás profesionales activos. Ante un conflicto permite elegir otro barbero. Al guardar se actualiza la agenda y aparece la confirmación.
 - `PATCH /api/admin/appointments/:id/reassign` valida sucursal, estado, profesional, turno, bloqueos y solapamientos con margen dentro de una transacción. Conserva el precio, la duración y el horario. Actualiza la comisión del nuevo barbero y registra el actor y ambos IDs en la auditoría, sin migración.
 - Pasaron las dos compilaciones y las 43 pruebas. Dos reasignaciones simultáneas al mismo horario produjeron un éxito y un HTTP 409. Brave verificó el conflicto, el reintento y la actualización con API simulada a 320 y 1280 px, sin desbordamiento. Vite mantiene el aviso por el paquete principal de 604,04 kB.
+
+## Ticket 76 · Rutas de React en Vercel
+
+- En `client/vercel.json`, la primera regla envía `/api/*` a Render. La segunda sirve `/index.html` para que React resuelva las rutas al abrir o recargar el panel.
+- Se validaron el JSON y el orden de las reglas con pruebas locales para `/admin`, `/barber`, `/client-portal`, `/api/auth/login` y `/api/services`.
