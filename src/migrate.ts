@@ -1,13 +1,14 @@
 import { readdir, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { pool } from "./config/db.js";
 
-const directory = resolve(process.cwd(), "migrations");
+const directory = fileURLToPath(new URL("../migrations/", import.meta.url));
 
 async function migrate(): Promise<void> {
   const files = (await readdir(directory))
     .filter((file) => /^\d+_[\w-]+\.sql$/.test(file))
-    .sort();
+    .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 
   if (files.length === 0) {
     throw new Error("No se encontraron migraciones SQL");
@@ -16,6 +17,8 @@ async function migrate(): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    // Dos despliegues simultáneos deben consultar el historial por turnos.
+    await client.query("SELECT pg_advisory_xact_lock(74073)");
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         filename TEXT PRIMARY KEY,
@@ -33,7 +36,7 @@ async function migrate(): Promise<void> {
         continue;
       }
 
-      const content = await readFile(resolve(directory, file), "utf8");
+      const content = await readFile(join(directory, file), "utf8");
       const up = content.split(/^-- DOWN\s*$/m)[0]?.replace(/^-- UP\s*$/m, "").trim();
       if (!up) {
         throw new Error(`Migración sin bloque UP: ${file}`);

@@ -43,11 +43,15 @@ async function seed(): Promise<void> {
     }
 
     for (const professional of professionals) {
-      let user = await client.query<{ id: number; rol: string }>("SELECT id, rol FROM usuarios WHERE email = $1", [professional.email]);
-      if (!user.rows[0]) user = await client.query<{ id: number; rol: string }>("INSERT INTO usuarios (sucursal_id, nombre, email, rol) VALUES ($1, $2, $3, 'profesional') RETURNING id, rol", [branchId, professional.nombre, professional.email]);
-      if (user.rows[0]!.rol !== "profesional") throw new Error(`El email ${professional.email} pertenece a otro rol`);
-      const userId = user.rows[0]!.id;
       const fotoUrl = `https://images.unsplash.com/${professional.foto}?auto=format&fit=crop&crop=faces&w=600&h=600&q=85&sat=-100`;
+      // Conserva el avatar que el profesional haya subido después del alta.
+      const user = await client.query<{ id: number }>(`INSERT INTO usuarios (sucursal_id, nombre, email, rol, avatar_url)
+        VALUES ($1, $2, $3, 'profesional', $4)
+        ON CONFLICT (email) DO UPDATE SET avatar_url = COALESCE(usuarios.avatar_url, EXCLUDED.avatar_url)
+        WHERE usuarios.rol = 'profesional' AND usuarios.sucursal_id = EXCLUDED.sucursal_id
+        RETURNING id`, [branchId, professional.nombre, professional.email, fotoUrl]);
+      if (!user.rows[0]) throw new Error(`El email ${professional.email} pertenece a otro rol o sucursal`);
+      const userId = user.rows[0].id;
       await client.query(`INSERT INTO perfiles_profesional (usuario_id, sucursal_id, bio, foto_url, especialidades)
         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (usuario_id) DO UPDATE
         SET bio = EXCLUDED.bio, foto_url = EXCLUDED.foto_url, especialidades = EXCLUDED.especialidades`,
