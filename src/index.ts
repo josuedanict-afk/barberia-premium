@@ -1,5 +1,5 @@
 import "dotenv/config";
-import express from "express";
+import express, { type ErrorRequestHandler } from "express";
 import { pool } from "./config/db.js";
 import { authRouter } from "./routes/auth.js";
 import { availabilityRouter } from "./routes/availability.js";
@@ -34,6 +34,20 @@ app.use("/uploads", express.static(uploadsDirectory, {
   },
 }));
 app.use("/api", catalogRouter);
+// Los clientes de la API esperan JSON incluso cuando falla una consulta.
+const apiError: ErrorRequestHandler = (error: unknown, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const failure = error as { status?: number; code?: string };
+  const status = failure?.status;
+  const clientError = typeof status === "number" && Number.isInteger(status) && status >= 400 && status < 500;
+  if (!clientError) {
+    console.error("Error interno de la API", { metodo: req.method, ruta: req.route?.path, codigo: failure?.code });
+  }
+  res.status(clientError ? status : 500).set("Cache-Control", "no-store").json({
+    error: clientError ? "Solicitud inválida." : "El servidor no pudo completar la solicitud. Inténtalo de nuevo más tarde.",
+  });
+};
+app.use("/api", apiError);
 const port = Number(process.env.PORT ?? 3000);
 
 app.get("/health", (_request, response) => {

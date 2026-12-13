@@ -476,7 +476,19 @@
 - `PATCH /api/admin/appointments/:id/reassign` valida sucursal, estado, profesional, turno, bloqueos y solapamientos con margen dentro de una transacción. Conserva el precio, la duración y el horario. Actualiza la comisión del nuevo barbero y registra el actor y ambos IDs en la auditoría, sin migración.
 - Pasaron las dos compilaciones y las 43 pruebas. Dos reasignaciones simultáneas al mismo horario produjeron un éxito y un HTTP 409. Brave verificó el conflicto, el reintento y la actualización con API simulada a 320 y 1280 px, sin desbordamiento. Vite mantiene el aviso por el paquete principal de 604,04 kB.
 
+## Ticket 75 · Migraciones y datos iniciales para Neon
+
+- `scripts/neon_full_migration.sql` reúne los bloques de avance de las migraciones 001 a 021 en una transacción. Consulta y actualiza `schema_migrations` con los mismos nombres de archivo que el ejecutor del backend.
+- Incluye la sucursal de muestra, nueve servicios, cuatro profesionales y 24 horarios. Como el seed original no incluye administrador, el SQL crea uno si la sucursal aún no tiene ninguno y el correo está libre. Se puede sustituir `admin.seed@example.test` antes de ejecutar. Hay que guardar `correo_admin_nuevo` y `clave_inicial` al crear la cuenta. Solo se persiste el hash bcrypt.
+- En PostgreSQL local se verificaron las 15 tablas, el acceso con bcrypt y la repetición sin duplicados ni cambios de contraseña, tanto con el historial vacío como con las primeras 14 migraciones aplicadas. Queda pendiente ejecutar el archivo completo en el editor SQL de Neon.
+
 ## Ticket 76 · Rutas de React en Vercel
 
 - En `client/vercel.json`, la primera regla envía `/api/*` a Render. La segunda sirve `/index.html` para que React resuelva las rutas al abrir o recargar el panel.
 - Se validaron el JSON y el orden de las reglas con pruebas locales para `/admin`, `/barber`, `/client-portal`, `/api/auth/login` y `/api/services`.
+
+## Ticket 77 · Reservas de invitados sin proveedor de correo o SMS
+
+- En producción, `POST /api/auth/send-otp` registra el código público de prueba y devuelve HTTP 200 con `generated: true` y `sent: false`. El diálogo permite continuar con `000000` aunque el envío falle o tarde más de diez segundos.
+- El código permite ocupar horarios reales sin comprobar el contacto. La cita queda pendiente, sin asociar una cuenta ni activar recordatorios adicionales. Se mantienen las validaciones de datos, turnos y solapamientos. La ruta de prueba no consulta ni consume códigos de `otp_verificaciones`, incluida en la migración 016 del SQL unificado.
+- Pasaron ambas compilaciones y las 43 pruebas. Con el entorno de producción simulado se comprobó la reserva sin OTP previo, el aislamiento de una cuenta existente y el rechazo de un horario duplicado. Brave completó el flujo de invitado en ambos temas con respuestas simuladas 503 y 200.

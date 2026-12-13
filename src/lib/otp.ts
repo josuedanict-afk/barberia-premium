@@ -1,6 +1,8 @@
 import { createHmac } from "node:crypto";
 
 export const otpPattern = /^\d{6}$/;
+// Indicador público de reserva sin verificar. No acredita la titularidad del contacto.
+export const guestTrialCode = "000000";
 export const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const phonePattern = /^\+?[0-9 ()-]{7,30}$/;
 

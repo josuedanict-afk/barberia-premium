@@ -9,6 +9,7 @@ import { ArrowDown, ArrowUpRight, Check, Eye, EyeOff, Menu, X } from "lucide-rea
 import CustomCursor from "../components/CustomCursor";
 import ScrollToTop from "../components/ScrollToTop";
 import Logo from "../components/Logo";
+import { readLoginResponse, signIn } from "../lib/login";
 import BeforeAfter from "../components/BeforeAfter";
 import ThemeToggle from "../components/ThemeToggle";
 import { useTheme } from "../lib/useTheme";
@@ -216,16 +217,14 @@ export default function Landing({ onBook }: Props) {
     setLoginError("");
     setLoginLoading(true);
     try {
-      const response = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword }) });
-      const result: { token?: string; error?: string } = await response.json();
-      if (!response.ok || !result.token) throw new Error(result.error || "No pudimos iniciar sesión.");
-      const profileResponse = await fetch("/api/auth/me", { headers: { Authorization: `Bearer ${result.token}` } });
-      const profile: { user?: { rol?: string } } = await profileResponse.json();
-      if (!profileResponse.ok || !profile.user?.rol) throw new Error("No pudimos verificar tu cuenta. Inténtalo de nuevo.");
+      const token = await signIn(loginEmail, loginPassword);
+      const profileResponse = await fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } });
+      const profile = await readLoginResponse(profileResponse) as { user?: { rol?: string } };
+      if (!profile.user?.rol) throw new Error("No pudimos verificar tu cuenta. Inténtalo de nuevo.");
       if (["admin", "recepcion", "profesional"].includes(profile.user.rol)) {
         // El panel necesita encontrar el token antes de validar la sesión al montarse.
         localStorage.removeItem("client_token");
-        localStorage.setItem("staff_token", result.token);
+        localStorage.setItem("staff_token", token);
         const destination = profile.user.rol === "profesional" ? "/barber" : "/admin";
         localStorage.setItem("staff_panel", destination);
         if (destination === "/admin") sessionStorage.setItem("staff_login_notice", "Sesión iniciada. Te llevamos al Panel de Administración.");
@@ -233,8 +232,8 @@ export default function Landing({ onBook }: Props) {
         return;
       }
       if (profile.user.rol !== "cliente") throw new Error("No pudimos identificar el destino de tu cuenta.");
-      localStorage.setItem("client_token", result.token);
-      setClientToken(result.token);
+      localStorage.setItem("client_token", token);
+      setClientToken(token);
       window.location.assign("/client-portal");
     } catch (reason) {
       setLoginError(reason instanceof Error ? reason.message : "No pudimos iniciar sesión.");

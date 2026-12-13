@@ -4,7 +4,7 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { pool } from "../config/db.js";
 import { lockConflicts } from "../lib/appointmentConflicts.js";
 import { optionalAuth, requireAuth } from "../middleware/auth.js";
-import { developmentOtpCode, emailPattern, otpContact, otpDigest, otpPattern } from "../lib/otp.js";
+import { developmentOtpCode, emailPattern, guestTrialCode, otpContact, otpDigest, otpPattern } from "../lib/otp.js";
 import { logAppointmentConfirmationReminder } from "../jobs/appointmentConfirmation.js";
 import { cancellationDeadlineError } from "../lib/appointmentCancellation.js";
 
@@ -142,9 +142,8 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
   if (guest && (typeof otp_code !== "string" || !otpPattern.test(otp_code))) {
     res.status(400).json({ error: "Ingresa el código de verificación de seis dígitos.", code: "OTP_REQUIRED" }); return;
   }
-  // El OTP maestro solo omite la verificación del contacto al ejecutar el backend en desarrollo.
-  const testOtp = developmentOtpCode();
-  const useTestOtp = guest && testOtp !== undefined && otp_code === testOtp;
+  // El código público permite reservar sin acreditar el correo ni el teléfono.
+  const unverifiedGuest = guest && (otp_code === guestTrialCode || otp_code === developmentOtpCode());
   const start = new Date(start_time);
   if (start.getTime() <= Date.now() || start.getUTCSeconds() !== 0 || start.getUTCMilliseconds() !== 0) {
     res.status(400).json({ error: "La hora de inicio debe ser futura y exacta al minuto" }); return;
@@ -154,7 +153,7 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
   try {
     await client.query("BEGIN"); begun = true;
     let otpId: string | undefined;
-    if (guest && !useTestOtp) {
+    if (guest && !unverifiedGuest) {
       const secret = process.env.JWT_SECRET;
       if (!secret) { await client.query("ROLLBACK"); begun = false; res.status(503).json({ error: "La verificación no está disponible." }); return; }
       // El bloqueo impide que dos reservas consuman el mismo código.
@@ -215,7 +214,7 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
     if (chosenId === null) { await client.query("ROLLBACK"); begun = false; res.status(409).json({ error: "Horario ya no disponible" }); return; }
 
     let clientId = req.user?.id;
-    if (guest) {
+    if (guest && !unverifiedGuest) {
       // Solo el canal verificado puede vincular la reserva a una cuenta.
       await client.query("SELECT pg_advisory_xact_lock($1, hashtext($2))", [email ? 74009 : 74008, contact]);
       const matches = await client.query<{ id: number; rol: string; activo: boolean }>(`SELECT id, rol, activo FROM usuarios
@@ -232,7 +231,7 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
           VALUES ($1, $2, $3, $4, 'cliente') RETURNING id`, [name, email ? null : bookingPhone, email || null, passwordHash]);
         clientId = created.rows[0]!.id;
       }
-    } else {
+    } else if (!guest) {
       // La identidad y el contacto de una sesión autenticada proceden de la cuenta.
       const user = await client.query<{ nombre: string; telefono: string | null }>("SELECT nombre, telefono FROM usuarios WHERE id = $1 AND activo AND rol = 'cliente' FOR UPDATE", [clientId]);
       if (!user.rows[0]) { await client.query("ROLLBACK"); begun = false; res.status(401).json({ error: "Usuario no disponible" }); return; }
@@ -254,7 +253,7 @@ appointmentsRouter.post("/", optionalAuth, async (req: Request, res: Response, n
     INSERT INTO citas (sucursal_id, cliente_id, cliente_nombre, cliente_telefono, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado, token_gestion, consentimiento_recordatorio, recordatorio_enviado, confirmacion_solicitada_en)
       SELECT $1, $2, $3, $4, $5, $6, $7, $8, 'pendiente', $9, $10, $11, $12, $13, solicitada_en IS NOT NULL, solicitada_en FROM solicitud
       RETURNING id, sucursal_id, cliente_id, cliente_nombre, cliente_telefono, profesional_id, servicio_id, inicio_en, fin_en, estado, precio_aplicado, duracion_aplicada_min, comision_pct_aplicado, token_gestion, recordatorio_enviado`,
-      [service.sucursal_id, clientId, name, bookingPhone, chosenId, service_id, start.toISOString(), end.toISOString(), service.precio_base, service.duracion_min, commission, randomUUID(), consentimiento_recordatorio === true]);
+      [service.sucursal_id, clientId ?? null, name, bookingPhone, chosenId, service_id, start.toISOString(), end.toISOString(), service.precio_base, service.duracion_min, commission, randomUUID(), !unverifiedGuest && consentimiento_recordatorio === true]);
     await client.query("COMMIT"); begun = false;
     const appointment = inserted.rows[0]!;
     if (appointment.recordatorio_enviado) logAppointmentConfirmationReminder(appointment.id);

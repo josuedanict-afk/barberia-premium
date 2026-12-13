@@ -5,7 +5,7 @@ import { randomInt } from "node:crypto";
 import { pool } from "../config/db.js";
 import { requireAuth, type AuthUser, type Role } from "../middleware/auth.js";
 import { requireRole } from "../middleware/rbac.js";
-import { emailPattern, otpContact, otpDigest } from "../lib/otp.js";
+import { emailPattern, guestTrialCode, otpContact, otpDigest } from "../lib/otp.js";
 import { issueStaffSession } from "../lib/staffSession.js";
 
 export const authRouter = Router();
@@ -15,11 +15,13 @@ authRouter.post("/send-otp", async (req: Request, res: Response, next: NextFunct
   const contact = otpContact(req.body?.contacto ?? req.body?.email ?? req.body?.telefono);
   if (!contact) { res.status(400).json({ error: "Ingresa un correo o teléfono válido." }); return; }
   const secret = process.env.JWT_SECRET;
-  // El canal de consola sirve para pruebas locales. Producción requiere un proveedor de entrega.
+  // Sin proveedor solo se anuncia el código público de invitado, sin datos personales.
   if (!secret || process.env.NODE_ENV === "production") {
-    res.status(503).json({ error: "El envío de códigos no está disponible." }); return;
+    console.log("Código de prueba para reserva de invitado:", guestTrialCode);
+    res.status(200).json({ generated: true, sent: false, trial: true });
+    return;
   }
-  const codigo = String(randomInt(1_000_000)).padStart(6, "0");
+  const codigo = String(randomInt(1, 1_000_000)).padStart(6, "0");
   try {
     const issued = await pool.query(`INSERT INTO otp_verificaciones (contacto, codigo, expira_en)
       VALUES ($1, $2, clock_timestamp() + INTERVAL '10 minutes')
@@ -31,7 +33,7 @@ authRouter.post("/send-otp", async (req: Request, res: Response, next: NextFunct
       res.status(429).set("Retry-After", "60").json({ error: "Espera un minuto antes de solicitar otro código." }); return;
     }
     console.log("CÓDIGO OTP: ", codigo);
-    res.status(202).json({ expires_in: 600 });
+    res.status(200).json({ generated: true, sent: false, expires_in: 600 });
   } catch (error) { next(error); }
 });
 

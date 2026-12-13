@@ -15,6 +15,7 @@ import { useAdminReceipt } from "../components/AdminReceipt";
 import { adminJson, branchDay, staffRoles, type OperationsContext, type StaffProfile } from "../lib/admin";
 import { useTheme } from "../lib/useTheme";
 import { useFocusRefresh } from "../lib/useFocusRefresh";
+import { signIn } from "../lib/login";
 
 type Appointment = {
   id: number;
@@ -330,10 +331,7 @@ export default function AdminDashboard() {
     setLoggingIn(true);
     setError("");
     try {
-      const response = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
-      if (!response.ok) throw new Error("Credenciales inválidas.");
-      const data = await response.json() as { token: string };
-      setToken(data.token);
+      setToken(await signIn(email, password));
       setPassword("");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Error de conexión."); }
     finally { setLoggingIn(false); }

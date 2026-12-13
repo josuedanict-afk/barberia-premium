@@ -212,15 +212,19 @@ function Booking({ onExit, preselectToday = false, selection, notice, exitLabel 
     try {
       const response = await fetch("/api/auth/send-otp", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contacto: contact }),
+        signal: AbortSignal.timeout(10000),
       });
-      const data = await response.json() as { error?: string; expires_in?: number };
-      if (!response.ok) throw new Error(data.error ?? "No se pudo solicitar el código.");
+      const data = await response.json() as { sent?: boolean; expires_in?: number };
+      if (!response.ok) throw new Error();
       setOtpRequest({ contact, expiresAt: Date.now() + (data.expires_in ?? 600) * 1000 });
+      if (data.sent) setToast("Código de verificación enviado.");
+    } catch {
+      setOtpRequest(null);
+      setToast("No se pudo enviar el código. Puedes continuar con el de prueba.");
+    } finally {
       setOtpOpen(true);
-      setToast("Código de verificación enviado.");
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "No pudimos solicitar el código.");
-    } finally { setSubmitting(false); }
+      setSubmitting(false);
+    }
   }
 
   function confirm(event: FormEvent<HTMLFormElement>) {

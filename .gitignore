@@ -1,5 +1,6 @@
 node_modules/
 .env
+/scripts/neon_full_migration.private.sql
 dist/
 *.log
 /public/uploads/

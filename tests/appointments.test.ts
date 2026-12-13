@@ -18,7 +18,6 @@ let completedId: number;
 let replacementId: number;
 let replacementClientId: number;
 let testOtpAppointmentId: number;
-let testOtpClientId: number;
 const otpContacts: string[] = [];
 
 async function issueCode(contact: string) {
@@ -26,8 +25,8 @@ async function issueCode(contact: string) {
   const log = vi.spyOn(console, "log");
   try {
     const response = await request(app).post("/api/auth/send-otp").send({ contacto: contact });
-    expect(response.status).toBe(202);
-    expect(response.body).toEqual({ expires_in: 600 });
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ generated: true, sent: false, expires_in: 600 });
     const code = log.mock.calls.find(([message]) => message === "CÓDIGO OTP: ")?.[1] as string;
     expect(code).toMatch(/^\d{6}$/);
     return code;
@@ -67,7 +66,7 @@ describe("reservas transaccionales", () => {
       await pool.query("DELETE FROM horarios_profesional WHERE profesional_id = $1", [professionalId]);
       await pool.query("DELETE FROM perfiles_profesional WHERE usuario_id = $1", [professionalId]);
     }
-    const users = [clientId, professionalId, guestId, replacementClientId, testOtpClientId].filter(Boolean);
+    const users = [clientId, professionalId, guestId, replacementClientId].filter(Boolean);
     if (users.length) await pool.query("DELETE FROM usuarios WHERE id = ANY($1::int[])", [users]);
     if (serviceId) await pool.query("DELETE FROM servicios WHERE id = $1", [serviceId]);
     if (branchId) await pool.query("DELETE FROM sucursales WHERE id = $1", [branchId]);
@@ -107,7 +106,7 @@ describe("reservas transaccionales", () => {
     const otp_code = await issueCode(payload.client_phone);
     expect((await request(app).post("/api/auth/send-otp").send({ contacto: payload.client_phone })).status).toBe(429);
     expect((await book({ otp_code, client_email: `ajeno-${email}` })).body.code).toBe("OTP_INVALID");
-    expect((await book({ otp_code: otp_code === "000000" ? "000001" : "000000" })).body.code).toBe("OTP_INVALID");
+    expect((await book({ otp_code: otp_code === "000001" ? "000002" : "000001" })).body.code).toBe("OTP_INVALID");
     await pool.query("UPDATE otp_verificaciones SET expira_en = NOW() - INTERVAL '1 second' WHERE contacto = $1", [payload.client_phone]);
     expect((await book({ otp_code })).body.code).toBe("OTP_INVALID");
     await pool.query("UPDATE otp_verificaciones SET expira_en = NOW() + INTERVAL '1 minute' WHERE contacto = $1", [payload.client_phone]);
@@ -146,29 +145,27 @@ describe("reservas transaccionales", () => {
     expect(otp.rows[0]?.usado).toBe(false);
   });
 
-  it("permite reservar sin emitir un OTP mediante el código maestro solo en desarrollo", async () => {
+  it("permite reservar en producción sin proveedor ni OTP, sin vincular el correo de otra cuenta", async () => {
     const code = "000000";
     const phone = `555${randomBytes(5).readUIntBE(0, 5)}`;
     const book = () => request(app).post("/api/appointments").send({
       service_id: serviceId, professional_id: professionalId, start_time: `${futureTuesday()}T11:40:00-04:00`,
-      client_name: "Invitado de prueba", client_phone: phone, otp_code: code,
+      client_name: "Invitado de prueba", client_phone: phone, client_email: email, otp_code: code,
+      consentimiento_recordatorio: true,
     });
-    vi.stubEnv("TEST_OTP_CODE", code);
-    vi.stubEnv("npm_lifecycle_event", "dev");
+    vi.stubEnv("TEST_OTP_CODE", undefined);
     try {
       vi.stubEnv("NODE_ENV", "production");
-      const rejected = await book();
-      expect(rejected.status).toBe(400);
-      expect(rejected.body.code).toBe("OTP_INVALID");
-
-      vi.stubEnv("npm_lifecycle_event", undefined);
-      vi.stubEnv("NODE_ENV", "development");
+      const issued = await request(app).post("/api/auth/send-otp").send({ contacto: phone });
+      expect(issued.status).toBe(200);
+      expect(issued.body).toEqual({ generated: true, sent: false, trial: true });
+      vi.stubEnv("JWT_SECRET", undefined);
       const booked = await book();
-      if (booked.status === 201) {
-        testOtpAppointmentId = booked.body.appointment.id;
-        testOtpClientId = booked.body.appointment.cliente_id;
-      }
+      if (booked.status === 201) testOtpAppointmentId = booked.body.appointment.id;
       expect(booked.status).toBe(201);
+      expect(booked.body.appointment).toMatchObject({ cliente_id: null, estado: "pendiente" });
+      const saved = await pool.query("SELECT consentimiento_recordatorio FROM citas WHERE id = $1", [testOtpAppointmentId]);
+      expect(saved.rows[0].consentimiento_recordatorio).toBe(false);
       expect((await pool.query("SELECT 1 FROM otp_verificaciones WHERE contacto = $1", [phone])).rowCount).toBe(0);
       expect((await book()).status).toBe(409);
     } finally { vi.unstubAllEnvs(); }
